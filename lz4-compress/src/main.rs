@@ -1,7 +1,7 @@
 extern crate lz4_compress as lz4;
 
+use std::io::{self, Read, Write};
 use std::{env, process};
-use std::io::{self, Write, Read};
 
 /// The help page for this command.
 const HELP: &'static [u8] = br#"
@@ -28,27 +28,37 @@ fn main() {
         "-c" => {
             // Read stream from stdin.
             let mut vec = Vec::new();
-            io::stdin().read_to_end(&mut vec).expect("Failed to read stdin");
+            io::stdin()
+                .read_to_end(&mut vec)
+                .expect("Failed to read stdin");
 
             // Compress it and write the result to stdout.
-            io::stdout().write_all(&lz4::compress(&vec)).expect("Failed to write to stdout");
-        },
+            io::stdout()
+                .write_all(&lz4::compress(&vec))
+                .expect("Failed to write to stdout");
+        }
         "-d" => {
             // Read stream from stdin.
             let mut vec = Vec::new();
-            io::stdin().read_to_end(&mut vec).expect("Failed to read stdin");
+            io::stdin()
+                .read_to_end(&mut vec)
+                .expect("Failed to read stdin");
 
             // Decompress the input.
             let decompressed = lz4::decompress(&vec).expect("Compressed data contains errors");
 
             // Write the decompressed buffer to stdout.
-            io::stdout().write_all(&decompressed).expect("Failed to write to stdout");
-        },
+            io::stdout()
+                .write_all(&decompressed)
+                .expect("Failed to write to stdout");
+        }
         // If no valid arguments are given, we print the help page.
         _ => {
-            io::stdout().write_all(HELP).expect("Failed to write to stdout");
+            io::stdout()
+                .write_all(HELP)
+                .expect("Failed to write to stdout");
 
             process::exit(1);
-        },
+        }
     }
 }
