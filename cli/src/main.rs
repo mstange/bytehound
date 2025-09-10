@@ -1,12 +1,11 @@
-#[macro_use]
-extern crate log;
-
 use std::process;
 use std::env;
 use std::path::PathBuf;
 use std::io;
 use std::fs::File;
 use std::error::Error;
+
+use log::{error, log_enabled};
 
 use structopt::StructOpt;
 

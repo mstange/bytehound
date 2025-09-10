@@ -31,7 +31,7 @@ fn main() {
             io::stdin().read_to_end(&mut vec).expect("Failed to read stdin");
 
             // Compress it and write the result to stdout.
-            io::stdout().write(&lz4::compress(&vec)).expect("Failed to write to stdout");
+            io::stdout().write_all(&lz4::compress(&vec)).expect("Failed to write to stdout");
         },
         "-d" => {
             // Read stream from stdin.
@@ -42,11 +42,11 @@ fn main() {
             let decompressed = lz4::decompress(&vec).expect("Compressed data contains errors");
 
             // Write the decompressed buffer to stdout.
-            io::stdout().write(&decompressed).expect("Failed to write to stdout");
+            io::stdout().write_all(&decompressed).expect("Failed to write to stdout");
         },
         // If no valid arguments are given, we print the help page.
         _ => {
-            io::stdout().write(HELP).expect("Failed to write to stdout");
+            io::stdout().write_all(HELP).expect("Failed to write to stdout");
 
             process::exit(1);
         },
