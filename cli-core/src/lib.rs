@@ -14,6 +14,7 @@ pub mod cmd_gather;
 mod data;
 mod exporter_flamegraph;
 mod exporter_flamegraph_pl;
+mod exporter_fxprof;
 mod exporter_heaptrack;
 mod exporter_replay;
 mod filter;
@@ -40,6 +41,7 @@ pub use crate::data::{
 };
 pub use crate::exporter_flamegraph::export_as_flamegraph;
 pub use crate::exporter_flamegraph_pl::export_as_flamegraph_pl;
+pub use crate::exporter_fxprof::export_as_fxprof;
 pub use crate::exporter_heaptrack::export_as_heaptrack;
 pub use crate::exporter_replay::export_as_replay;
 pub use crate::frame::Frame;

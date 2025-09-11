@@ -2,7 +2,7 @@
 name = "cli-core"
 version = "0.11.0"
 authors = ["Jan Bujak <j@exia.io>"]
-edition = "2018"
+edition = "2021"
 
 [dependencies]
 smallvec = "1"
@@ -28,6 +28,9 @@ plotters = { version = "0.3", default-features = false, features = ["svg_backend
 colorgrad = "0.4"
 serde_json = "1"
 derive_more = "0.99"
+fxprof-processed-profile = { git = "https://github.com/mstange/samply", rev = "a603f90a45d63f543882a79950ba094a834648d5" }
+rand = "0.8"
+fast-bernoulli = "1"
 
 common = { path = "../common" }
 lz4-compress = { path = "../lz4-compress" }

@@ -1,15 +1,18 @@
-use std::env;
 use std::error::Error;
 use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::process;
+use std::{collections::HashMap, env};
 
 use log::{error, log_enabled};
 
 use structopt::StructOpt;
 
-use cli_core::{export_as_heaptrack, export_as_replay, postprocess, Anonymize, Loader};
+use cli_core::{
+    export_as_fxprof, export_as_heaptrack, export_as_replay, postprocess, Allocation, Anonymize,
+    Loader,
+};
 
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
@@ -36,6 +39,17 @@ enum Opt {
     /// Generates a raw data file which can be loaded into heaptrack GUI
     #[structopt(name = "export-heaptrack")]
     ExportHeaptrack {
+        /// A file or directory with extra debugging symbols; can be specified multiple times
+        #[structopt(short = "d", long = "debug-symbols", parse(from_os_str))]
+        debug_symbols: Vec<PathBuf>,
+        #[structopt(short = "o", long = "output", parse(from_os_str))]
+        output: PathBuf,
+        #[structopt(parse(from_os_str))]
+        input: PathBuf,
+    },
+    /// Generates a raw data file which can be loaded into the Firefox Profiler
+    #[structopt(name = "export-fxprof")]
+    ExportFxprof {
         /// A file or directory with extra debugging symbols; can be specified multiple times
         #[structopt(short = "d", long = "debug-symbols", parse(from_os_str))]
         debug_symbols: Vec<PathBuf>,
@@ -171,6 +185,18 @@ fn run(opt: Opt) -> Result<(), Box<dyn Error>> {
             let data_out = io::BufWriter::new(data_out);
 
             export_as_heaptrack(&data, data_out, |_, _| true)?;
+        }
+        Opt::ExportFxprof {
+            debug_symbols,
+            output,
+            input,
+        } => {
+            let fp = File::open(input)?;
+            let data = Loader::load_from_stream(fp, debug_symbols)?;
+            let data_out = File::create(output)?;
+            let data_out = io::BufWriter::new(data_out);
+
+            export_as_fxprof(&data, Some(0.000005), data_out, |_, _| true)?;
         }
         Opt::Gather { target } => {
             cli_core::cmd_gather::main(target.as_ref().map(|target| target.as_str()))?;
