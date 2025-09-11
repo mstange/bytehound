@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io;
 
+use smallvec::SmallVec;
+
 use super::{
     Allocation, AllocationId, BacktraceId, CodePointer, Data, Frame, Operation, StringId, Timestamp,
 };
@@ -125,17 +127,29 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
             return Ok(0);
         }
 
+        let mut frames = SmallVec::<[&Frame; 8]>::new();
+
         let mut i = frame_ids.len() - 1;
+        let mut next_frame = self.data.get_frame(frame_ids[i]);
         while i > 0 {
-            let frame = self.data.get_frame(frame_ids[i]);
-            if frame.is_inline() {
-                i -= 1;
-                continue;
+            frames.clear();
+            let frame = next_frame;
+            frames.push(frame);
+            i -= 1;
+            if i > 0 {
+                next_frame = self.data.get_frame(frame_ids[i]);
+                while next_frame.is_inline() {
+                    frames.push(next_frame);
+                    i -= 1;
+                    if i > 0 {
+                        next_frame = self.data.get_frame(frame_ids[i]);
+                    } else {
+                        break;
+                    }
+                }
             }
 
-            i -= 1;
-
-            let ip_index = self.resolve_ip(frame)?;
+            let ip_index = self.resolve_ip(&frames)?;
             if let Some(child) = self.trace_tree[parent_trace_index]
                 .children
                 .iter()
@@ -164,7 +178,8 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
         Ok(parent_trace_index)
     }
 
-    fn resolve_ip(&mut self, frame: &Frame) -> Result<usize, fmt::Error> {
+    fn resolve_ip(&mut self, frames: &[&Frame]) -> Result<usize, fmt::Error> {
+        let frame = frames[0];
         let address = frame.address();
         if let Some(&index) = self.ip_to_index.get(&address) {
             return Ok(index);
@@ -177,24 +192,43 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
             module_name_index = 0;
         }
 
-        let function_name_index;
-        let source;
-
-        if let Some(id) = frame.function().or(frame.raw_function()) {
-            function_name_index = Some(self.resolve_string(id)?);
+        let function_name_index = if let Some(id) = frame.function().or(frame.raw_function()) {
+            Some(self.resolve_string(id)?)
         } else {
-            function_name_index = None;
+            None
         };
 
-        match (frame.source(), frame.line()) {
+        let source = match (frame.source(), frame.line()) {
             (Some(id), Some(line)) => {
                 let index = self.resolve_string(id)?;
-                source = Some((index, line));
+                Some((index, line))
             }
-            _ => {
-                source = None;
-            }
-        }
+            _ => None,
+        };
+
+        let inline_frames: SmallVec<[(Option<usize>, Option<(usize, u32)>); 8]> = frames[1..]
+            .iter()
+            .map(|frame| {
+                let function_name_index =
+                    if let Some(id) = frame.function().or(frame.raw_function()) {
+                        self.resolve_string(id).ok()
+                    } else {
+                        None
+                    };
+
+                let source = match (frame.source(), frame.line()) {
+                    (Some(id), Some(line)) => {
+                        if let Ok(index) = self.resolve_string(id) {
+                            Some((index, line))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                (function_name_index, source)
+            })
+            .collect();
 
         write!(
             self.tx,
@@ -207,6 +241,20 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
 
             if let Some((index, line)) = source {
                 write!(self.tx, " {:x} {:x}", index, line)?;
+
+                for (function_name_index, source) in inline_frames {
+                    if let Some(index) = function_name_index {
+                        write!(self.tx, " {:x}", index)?;
+
+                        if let Some((index, line)) = source {
+                            write!(self.tx, " {:x} {:x}", index, line)?;
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
             }
         }
 

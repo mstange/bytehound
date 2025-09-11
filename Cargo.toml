@@ -8,6 +8,6 @@ incremental = true
 
 [profile.release]
 opt-level = 3
-lto = true
+# lto = true
 panic = "abort"
 debug = true
