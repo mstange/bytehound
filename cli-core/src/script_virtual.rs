@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 enum NodeKind {
-    File(Arc<Vec<u8>>),
+    File(#[allow(dead_code)] Arc<Vec<u8>>),
     Directory(BTreeMap<String, Arc<Node>>),
 }
 

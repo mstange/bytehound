@@ -460,11 +460,11 @@ trait List: Sized + Send + Sync {
             .unwrap_or_else(|| Self::default_unfiltered_ids(self.data_ref()))
     }
 
-    fn unfiltered_ids_iter(&self) -> std::iter::Copied<std::slice::Iter<Self::Id>> {
+    fn unfiltered_ids_iter(&self) -> std::iter::Copied<std::slice::Iter<'_, Self::Id>> {
         self.unfiltered_ids().iter().copied()
     }
 
-    fn unfiltered_ids_par_iter(&self) -> rayon::iter::Copied<rayon::slice::Iter<Self::Id>> {
+    fn unfiltered_ids_par_iter(&self) -> rayon::iter::Copied<rayon::slice::Iter<'_, Self::Id>> {
         self.unfiltered_ids().par_iter().copied()
     }
 

@@ -34,6 +34,7 @@ use crate::reader::parse_events;
 use crate::vecvec::DenseVecVec;
 
 #[derive(Clone, PartialEq, Eq, Default, Debug, Hash)]
+#[allow(dead_code)]
 pub struct AddressMapping {
     pub declared_address: u64,
     pub actual_address: u64,

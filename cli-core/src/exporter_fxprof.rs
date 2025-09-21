@@ -117,7 +117,7 @@ impl<'a> FxprofExporter<'a> {
             profile.add_counter(process, "malloc", "Memory", "Amount of allocated memory");
 
         let bernoulli_filter = match probability_per_byte {
-            Some(p) => {
+            Some(_p) => {
                 let mut rng = rand::thread_rng();
                 let bernoulli = FastBernoulli::new(0.000005, &mut rng);
                 let included_allocs = HashSet::new();
@@ -341,6 +341,7 @@ impl<'a> FxprofExporter<'a> {
         index
     }
 
+    #[allow(dead_code)]
     fn finish(&mut self) {
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
     }
@@ -414,7 +415,7 @@ pub fn export_as_fxprof<T: io::Write, F: FnMut(AllocationId, &Allocation) -> boo
         }
     }
 
-    exporter.write_profile(data_out);
+    let _ = exporter.write_profile(data_out);
 
     Ok(())
 }
