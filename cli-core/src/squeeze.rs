@@ -281,9 +281,8 @@ where
                         stats.max_size = min(stats.max_size, usable_size);
                     }
 
-                    let entry;
-                    if !id.is_invalid() && !id.is_untracked() {
-                        entry = match young_allocations_by_id.entry(id) {
+                    let entry = if !id.is_invalid() && !id.is_untracked() {
+                        match young_allocations_by_id.entry(id) {
                             Entry::Vacant(entry) => {
                                 let counter = allocation_counter;
                                 allocation_counter += 1;
@@ -294,9 +293,9 @@ where
                                 warn!("Duplicate allocation with ID: {:?}", id);
                                 continue;
                             }
-                        };
+                        }
                     } else {
-                        entry = match allocations_by_pointer.entry(allocation.pointer) {
+                        match allocations_by_pointer.entry(allocation.pointer) {
                             Entry::Vacant(entry) => {
                                 let counter = allocation_counter;
                                 allocation_counter += 1;
@@ -310,8 +309,8 @@ where
                                 );
                                 continue;
                             }
-                        };
-                    }
+                        }
+                    };
 
                     entry.events.push(BufferedAllocation {
                         timestamp,
@@ -347,9 +346,8 @@ where
                         stats.max_size = min(stats.max_size, usable_size);
                     }
 
-                    let entry;
-                    if !id.is_invalid() && !id.is_untracked() {
-                        entry = match young_allocations_by_id.get_mut(&id) {
+                    let entry = if !id.is_invalid() && !id.is_untracked() {
+                        match young_allocations_by_id.get_mut(&id) {
                             Some(entry) => entry,
                             None => match mature_allocations_by_id.get_mut(&id) {
                                 Some(entry) => entry,
@@ -364,7 +362,7 @@ where
                                     continue;
                                 }
                             },
-                        };
+                        }
                     } else {
                         let old_entry = match allocations_by_pointer.remove(&old_pointer) {
                             Some(entry) => entry,
@@ -374,7 +372,7 @@ where
                             }
                         };
 
-                        entry = match allocations_by_pointer.entry(allocation.pointer) {
+                        match allocations_by_pointer.entry(allocation.pointer) {
                             Entry::Vacant(entry) => entry.insert(old_entry),
                             Entry::Occupied(..) => {
                                 warn!(
@@ -383,8 +381,8 @@ where
                                 );
                                 continue;
                             }
-                        };
-                    }
+                        }
+                    };
 
                     entry.events.push(BufferedAllocation {
                         timestamp,
