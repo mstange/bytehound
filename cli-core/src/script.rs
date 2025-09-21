@@ -1,5 +1,7 @@
 #![allow(deprecated)]
 
+type CachedDatapoints = (Vec<u64>, Vec<Vec<(u64, u64)>>);
+
 use crate::data::OperationId;
 use crate::exporter_flamegraph_pl::dump_collation_from_iter;
 use crate::filter::{
@@ -1096,7 +1098,7 @@ struct Graph {
     gradient: Option<Arc<colorgrad::Gradient>>,
     kind: Option<GraphKind>,
 
-    cached_datapoints: Option<Arc<(Vec<u64>, Vec<Vec<(u64, u64)>>)>>,
+    cached_datapoints: Option<Arc<CachedDatapoints>>,
 }
 
 fn finalize_datapoints(

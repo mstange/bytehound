@@ -206,7 +206,8 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
             _ => None,
         };
 
-        let inline_frames: SmallVec<[(Option<usize>, Option<(usize, u32)>); 8]> = frames[1..]
+        type InlineFrameData = (Option<usize>, Option<(usize, u32)>);
+        let inline_frames: SmallVec<[InlineFrameData; 8]> = frames[1..]
             .iter()
             .map(|frame| {
                 let function_name_index =

@@ -80,7 +80,8 @@ fn bench_fast_range_map(input: &[(Range<u64>, u64)]) -> u64 {
 }
 
 #[inline(never)]
-fn run_benches(c: &mut Criterion, name: &str, run: fn(&[(Range<u64>, u64)]) -> u64) {
+type BenchmarkData = [(Range<u64>, u64)];
+fn run_benches(c: &mut Criterion, name: &str, run: fn(&BenchmarkData) -> u64) {
     let input_random = generate_random();
     let input_sequential = generate_sequential();
     let input_in_the_middle = generate_in_the_middle();
