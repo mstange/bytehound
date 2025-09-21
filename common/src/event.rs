@@ -94,8 +94,8 @@ impl AllocationId {
         allocation: 0,
     };
     pub const INVALID: Self = AllocationId {
-        thread: std::u64::MAX,
-        allocation: std::u64::MAX,
+        thread: u64::MAX,
+        allocation: u64::MAX,
     };
 
     pub fn is_untracked(self) -> bool {
