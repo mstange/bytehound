@@ -798,12 +798,8 @@ impl TryMatch for RawCompiledBacktraceFilter {
         }
 
         if let Some(ref only_deallocation_backtraces) = self.only_deallocation_backtraces {
-            if let Some(deallocation) = args.deallocation_backtrace {
-                if let Some(backtrace) = deallocation {
-                    if !only_deallocation_backtraces.contains(&backtrace) {
-                        return false;
-                    }
-                } else {
+            if let Some(Some(backtrace)) = args.deallocation_backtrace {
+                if !only_deallocation_backtraces.contains(&backtrace) {
                     return false;
                 }
             } else {
@@ -812,11 +808,9 @@ impl TryMatch for RawCompiledBacktraceFilter {
         }
 
         if let Some(ref set) = self.only_not_matching_deallocation_backtraces {
-            if let Some(deallocation) = args.deallocation_backtrace {
-                if let Some(backtrace) = deallocation {
-                    if set.contains(&backtrace) {
-                        return false;
-                    }
+            if let Some(Some(backtrace)) = args.deallocation_backtrace {
+                if set.contains(&backtrace) {
+                    return false;
                 }
             }
         }
