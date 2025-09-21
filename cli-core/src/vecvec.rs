@@ -1,7 +1,6 @@
 use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::iter::FusedIterator;
-use std::u32;
 
 #[derive(Default)]
 pub struct VecVec<K, T> {
@@ -62,6 +61,11 @@ impl<K, T> VecVec<K, T> {
     #[inline]
     pub fn len(&self) -> usize {
         self.index.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
     }
 
     #[inline]
