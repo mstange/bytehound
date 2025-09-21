@@ -1817,12 +1817,12 @@ impl Graph {
         let mut chart = chart
             .build_cartesian_2d(
                 TimeRange(x_min, x_max + 1),
-                SizeRange(0, (max_usage + 1)),
+                SizeRange(0, max_usage + 1),
             )
             .map_err(|error| format!("failed to construct the chart builder: {}", error))?
             .set_secondary_coord(
                 TimeRangeOffset(x_min, x_max + 1),
-                SizeRange(0, (max_usage + 1)),
+                SizeRange(0, max_usage + 1),
             );
 
         let mut colors = Vec::new();
