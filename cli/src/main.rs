@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+
 use std::error::Error;
 use std::fs::File;
 use std::io;

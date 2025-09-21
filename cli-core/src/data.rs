@@ -711,6 +711,7 @@ mod tests {
     }
 }
 
+#[allow(clippy::items_after_test_module)]
 pub trait SliceLikeIterator:
     DoubleEndedIterator + ExactSizeIterator + FusedIterator + Clone
 {

@@ -346,6 +346,7 @@ impl Loader {
         allocation_flags
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn handle_alloc(
         &mut self,
         id: event::AllocationId,
@@ -460,6 +461,7 @@ impl Loader {
         self.allocation_range_map_dirty = true;
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn handle_realloc(
         &mut self,
         id: event::AllocationId,

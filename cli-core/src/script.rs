@@ -1061,6 +1061,7 @@ enum AllocationGraphKind {
 }
 
 #[derive(Copy, Clone)]
+#[allow(clippy::upper_case_acronyms)]
 enum MapGraphKind {
     RSS,
     AddressSpace,
@@ -3132,6 +3133,7 @@ impl Engine {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum EvalOutput {
     AllocationList(Box<AllocationList>),
     MapList(MapList),
