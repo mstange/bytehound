@@ -95,7 +95,7 @@ fn cli_path() -> PathBuf {
 fn target_toolchain_prefix() -> &'static str {
     let target = match target() {
         Some(target) => target,
-        None => return "".into(),
+        None => return "",
     };
 
     match target.as_str() {
@@ -351,7 +351,7 @@ fn assert_allocation_backtrace(alloc: &Allocation, expected: &[&str]) {
     let mut actual: Vec<_> = alloc
         .backtrace
         .iter()
-        .map(|frame| frame.raw_function.clone().unwrap_or(String::new()))
+        .map(|frame| frame.raw_function.clone().unwrap_or_default())
         .collect();
     actual.reverse();
 
@@ -410,9 +410,8 @@ fn analyze(name: &str, path: impl AsRef<Path>) -> Analysis {
     let mut found = false;
     while start.elapsed() < Duration::from_secs(20) {
         thread::sleep(Duration::from_millis(100));
-        if let Some(response) = attohttpc::get(&format!("http://localhost:{}/list", port))
+        if let Ok(response) = attohttpc::get(format!("http://localhost:{}/list", port))
             .send()
-            .ok()
         {
             assert_eq!(response.status(), attohttpc::StatusCode::OK);
             assert_eq!(
@@ -434,7 +433,7 @@ fn analyze(name: &str, path: impl AsRef<Path>) -> Analysis {
 
     assert!(found);
 
-    let response = attohttpc::get(&format!("http://localhost:{}/data/last/allocations", port))
+    let response = attohttpc::get(format!("http://localhost:{}/data/last/allocations", port))
         .send()
         .unwrap();
     assert_eq!(response.status(), attohttpc::StatusCode::OK);
@@ -447,7 +446,7 @@ fn analyze(name: &str, path: impl AsRef<Path>) -> Analysis {
     );
     let response: ResponseAllocations = serde_json::from_str(&response.text().unwrap()).unwrap();
 
-    let groups = attohttpc::get(&format!(
+    let groups = attohttpc::get(format!(
         "http://localhost:{}/data/last/allocation_groups",
         port
     ))
@@ -463,7 +462,7 @@ fn analyze(name: &str, path: impl AsRef<Path>) -> Analysis {
     );
     let groups: ResponseAllocationGroups = serde_json::from_str(&groups.text().unwrap()).unwrap();
 
-    let maps = attohttpc::get(&format!(
+    let maps = attohttpc::get(format!(
         "http://localhost:{}/data/last/maps?with_regions=true&with_usage_history=true",
         port
     ))
