@@ -1997,7 +1997,7 @@ impl Graph {
                         kind,
                     );
                     let data =
-                        self.save_to_string_impl(&xs, &datapoints_for_ops, &[label.clone()])?;
+                        self.save_to_string_impl(&xs, &datapoints_for_ops, std::slice::from_ref(label))?;
 
                     let file_path = if let Some(label) = label {
                         format!("{}{}.svg", path, label)
@@ -2015,7 +2015,7 @@ impl Graph {
                 {
                     let (xs, datapoints_for_ops) = prepare_map_graph_datapoints(&[ops], kind);
                     let data =
-                        self.save_to_string_impl(&xs, &datapoints_for_ops, &[label.clone()])?;
+                        self.save_to_string_impl(&xs, &datapoints_for_ops, std::slice::from_ref(label))?;
 
                     let file_path = if let Some(label) = label {
                         format!("{}{}.svg", path, label)

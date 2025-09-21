@@ -674,10 +674,7 @@ mod tests {
             let mut xs = xs;
             let mut min = min;
             let mut max = max;
-            let swap = match (min, max) {
-                (Some( min ), Some( max )) if max < min => true,
-                _ => false
-            };
+            let swap = matches!((min, max), (Some( min ), Some( max )) if max < min);
 
             if swap {
                 ::std::mem::swap( &mut min, &mut max );

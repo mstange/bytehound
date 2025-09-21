@@ -13,15 +13,16 @@ pub fn lines_to_svg(lines: Vec<String>, output: impl fmt::Write) {
         pub static ref PALETTE_MAP: Mutex< flamegraph::color::PaletteMap > = Mutex::new( flamegraph::color::PaletteMap::default() );
     }
 
-    let mut options = flamegraph::Options::default();
-    options.colors = flamegraph::color::Palette::Basic(flamegraph::color::BasicPalette::Mem);
-    options.bgcolors = Some(flamegraph::color::BackgroundColor::Flat(
-        (255, 255, 255).into(),
-    ));
-    options.font_type =
-        r#""Segoe UI", "Source Sans Pro", Calibri, Candara, Arial, sans-serif"#.to_owned();
-    options.title = "".to_owned();
-    options.count_name = "bytes".to_owned();
+    let mut options = flamegraph::Options {
+        colors: flamegraph::color::Palette::Basic(flamegraph::color::BasicPalette::Mem),
+        bgcolors: Some(flamegraph::color::BackgroundColor::Flat(
+            (255, 255, 255).into(),
+        )),
+        font_type: r#""Segoe UI", "Source Sans Pro", Calibri, Candara, Arial, sans-serif"#.to_owned(),
+        title: "".to_owned(),
+        count_name: "bytes".to_owned(),
+        ..Default::default()
+    };
 
     let mut palette_map = PALETTE_MAP.lock();
     if let Ok(ref mut palette_map) = palette_map {
