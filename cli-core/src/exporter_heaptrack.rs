@@ -258,7 +258,7 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
             }
         }
 
-        writeln!(self.tx, "")?;
+        writeln!(self.tx)?;
 
         let index = self.ip_to_index.len() + 1;
         self.ip_to_index.insert(address, index);
@@ -305,8 +305,7 @@ impl<'a, T: fmt::Write> HeaptrackExporter<'a, T> {
 }
 
 fn io_err<T: fmt::Display>(err: T) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Other,
+    io::Error::other(
         format!("serialization failed: {}", err),
     )
 }

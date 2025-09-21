@@ -38,7 +38,7 @@ fn emit(
     mut events: smallvec::SmallVec<[BufferedAllocation; 1]>,
     fp: &mut impl Write,
 ) -> Result<(), std::io::Error> {
-    if events.len() == 0 {
+    if events.is_empty() {
         return Ok(());
     }
 
@@ -56,10 +56,10 @@ fn emit(
     }
     .write_to_stream(&mut *fp)?;
 
-    while let Some(BufferedAllocation {
+    for BufferedAllocation {
         timestamp,
         allocation,
-    }) = iter.next()
+    } in iter
     {
         let new_pointer = allocation.pointer;
         Event::ReallocEx {
@@ -424,21 +424,19 @@ where
                     if let Some(entry) = entry {
                         if timestamp < entry.events[0].timestamp {
                             warn!("Deallocation in the past of address: 0x{:016X}", pointer);
-                        } else {
-                            if let Some(threshold) = threshold {
-                                let lifetime = timestamp - entry.events[0].timestamp;
-                                if lifetime > threshold {
-                                    emit(id, entry.events, &mut ofp)?;
-                                    let event = Event::FreeEx {
-                                        id,
-                                        timestamp,
-                                        pointer,
-                                        backtrace,
-                                        thread,
-                                    };
-                                    event.write_to_stream(&mut ofp)?;
-                                    continue;
-                                }
+                        } else if let Some(threshold) = threshold {
+                            let lifetime = timestamp - entry.events[0].timestamp;
+                            if lifetime > threshold {
+                                emit(id, entry.events, &mut ofp)?;
+                                let event = Event::FreeEx {
+                                    id,
+                                    timestamp,
+                                    pointer,
+                                    backtrace,
+                                    thread,
+                                };
+                                event.write_to_stream(&mut ofp)?;
+                                continue;
                             }
                         }
 

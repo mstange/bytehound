@@ -52,6 +52,15 @@ pub struct Tree<K, V> {
     nodes: Vec<Node<K, V>>,
 }
 
+impl<K, V> Default for Tree<K, V>
+where
+    K: PartialEq + Clone,
+ {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K, V> Tree<K, V>
 where
     K: PartialEq + Clone,

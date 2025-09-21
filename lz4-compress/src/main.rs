@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::{env, process};
 
 /// The help page for this command.
-const HELP: &'static [u8] = br#"
+const HELP: &[u8] = br#"
 Introduction:
     lz4 - an utility to decompress or compress a raw, headerless LZ4 stream.
 Usage:
@@ -17,7 +17,7 @@ Options:
 
 fn main() {
     let mut iter = env::args().skip(1);
-    let mut flag = iter.next().unwrap_or(String::new());
+    let mut flag = iter.next().unwrap_or_default();
     // If another argument is provided (e.g. the user passes a file name), we need to make sure we
     // issue an error properly, so we set back the flag to `""`.
     if iter.next().is_some() {

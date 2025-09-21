@@ -552,7 +552,7 @@ impl Loader {
         let backtrace_id = self.backtrace_remappings.get(&backtrace).cloned()?;
         self.allocations_by_backtrace
             .entry(backtrace_id)
-            .or_insert(Vec::new());
+            .or_default();
         Some(backtrace_id)
     }
 
@@ -638,14 +638,14 @@ impl Loader {
             let basename = get_basename(&region.name);
             let debug_binary_data = if let Some(binary_data) = binaries.get(&region.name).cloned() {
                 let debug_binary_data = debug_info_index.get(
-                    &basename,
+                    basename,
                     binary_data.debuglink(),
                     binary_data.build_id(),
                 );
                 handle.set_binary(binary_data);
                 debug_binary_data
             } else {
-                debug_info_index.get(&basename, None, None)
+                debug_info_index.get(basename, None, None)
             };
 
             if let Some(debug_binary_data) = debug_binary_data {
@@ -659,7 +659,7 @@ impl Loader {
             return;
         }
 
-        ::nwind::Symbols::each_from_binary_data(&binary_data, |range, name| {
+        ::nwind::Symbols::each_from_binary_data(binary_data, |range, name| {
             if name == "_Znwm" {
                 let region = self
                     .address_space_maps
@@ -697,7 +697,7 @@ impl Loader {
 
         self.allocations_by_backtrace
             .entry(id)
-            .or_insert(Vec::new());
+            .or_default();
 
         assert_eq!(self.group_stats.len(), id.raw() as usize);
         self.group_stats.push(Default::default());
@@ -734,9 +734,7 @@ impl Loader {
             })
             .count();
 
-        if to_skip > 0 {
-            to_skip -= 1;
-        }
+        to_skip = to_skip.saturating_sub(1);
 
         if let Some(target_id) = self.backtrace_to_id.get(&addresses[to_skip..]).cloned() {
             self.backtrace_remappings.insert(raw_id, target_id);
@@ -750,7 +748,7 @@ impl Loader {
         let backtrace_storage = &mut self.backtraces_storage;
         let frames = &mut self.frames;
         let frame_to_id = &mut self.frame_to_id;
-        let mut interner = self.interner.get_mut();
+        let interner = self.interner.get_mut();
 
         for (index, &address) in addresses.iter().enumerate() {
             let is_bytehound_tail = index == 0
@@ -767,7 +765,7 @@ impl Loader {
                 }
             } else {
                 let offset = backtrace_storage.len();
-                address_to_frame(&*self.address_space, &mut interner, address, |frame| {
+                address_to_frame(&*self.address_space, interner, address, |frame| {
                     let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
                         (frame_id, false)
                     } else {
@@ -815,7 +813,7 @@ impl Loader {
                 mem::swap(
                     previous_backtrace_on_thread
                         .entry(thread)
-                        .or_insert(Vec::new()),
+                        .or_default(),
                     &mut addresses,
                 );
 
@@ -826,7 +824,7 @@ impl Loader {
             FramesInvalidated::Some(frames_invalidated) => {
                 let old_addresses = previous_backtrace_on_thread
                     .entry(thread)
-                    .or_insert(Vec::new());
+                    .or_default();
                 let new_iter = partial_addresses;
                 let old_iter = old_addresses
                     .iter()
@@ -920,7 +918,7 @@ impl Loader {
                 ref contents,
                 ..
             } if path == "/proc/self/maps" => {
-                let contents = String::from_utf8_lossy(&contents);
+                let contents = String::from_utf8_lossy(contents);
                 trace!("/proc/self/maps:\n{}", contents);
 
                 self.pending_address_space_maps = parse_maps(&contents);
@@ -1031,7 +1029,7 @@ impl Loader {
                         delta_list.push((
                             timestamp,
                             UsageDelta {
-                                address_space: map.size as i64 * -1,
+                                address_space: -(map.size as i64),
                                 anonymous: 0,
                                 shared_clean: 0,
                                 shared_dirty: 0,
@@ -1060,7 +1058,7 @@ impl Loader {
                         name: (&*name).into(),
                     });
                     map = self.maps.last_mut().unwrap();
-                    delta_list = self.delta_list_for_map.entry(id).or_insert_with(Vec::new);
+                    delta_list = self.delta_list_for_map.entry(id).or_default();
                 }
 
                 let region = MapRegion {
@@ -1294,7 +1292,7 @@ impl Loader {
 
                 trace!("File: {}", path);
                 if let Ok(binary_data) =
-                    BinaryData::load_from_owned_bytes(&path, contents.clone().into_owned())
+                    BinaryData::load_from_owned_bytes(path, contents.clone().into_owned())
                 {
                     self.scan_for_symbols(&binary_data);
                     self.binaries
@@ -1644,7 +1642,6 @@ impl Loader {
 
         let initial_timestamp = self.shift_timestamp(self.header.initial_timestamp);
         let indices: Vec<AllocationId> = (0..self.allocations.len())
-            .into_iter()
             .map(|id| AllocationId::new(id as _))
             .collect();
 
@@ -1683,8 +1680,7 @@ impl Loader {
         self.operations.par_sort_by_key(|(timestamp, _)| *timestamp);
         let operations: Vec<_> = self.operations.into_iter().map(|(_, op)| op).collect();
 
-        let mut current_total_usage_by_backtrace = Vec::new();
-        current_total_usage_by_backtrace.resize(self.backtraces.len(), 0);
+        let mut current_total_usage_by_backtrace = vec![0; self.backtraces.len()];
 
         let mut current_total_max_size_by_backtrace = Vec::new();
         current_total_max_size_by_backtrace.resize(self.backtraces.len(), (0, initial_timestamp));
@@ -1766,28 +1762,26 @@ impl Loader {
                             source: deallocation
                                 .sources
                                 .first()
-                                .map(|source| source.source.clone()),
+                                .map(|source| source.source),
                         });
-            } else {
-                if map
+            } else if map
+                .regions
+                .iter()
+                .all(|region| region.deallocation.is_some())
+            {
+                let deallocation = map
                     .regions
                     .iter()
-                    .all(|region| region.deallocation.is_some())
-                {
-                    let deallocation = map
-                        .regions
-                        .iter()
-                        .map(|region| region.deallocation.as_ref().unwrap())
-                        .max_by_key(|deallocation| deallocation.timestamp)
-                        .unwrap();
-                    map.deallocation = Some(MapDeallocation {
-                        timestamp: deallocation.timestamp,
-                        source: deallocation
-                            .sources
-                            .first()
-                            .map(|source| source.source.clone()),
-                    });
-                }
+                    .map(|region| region.deallocation.as_ref().unwrap())
+                    .max_by_key(|deallocation| deallocation.timestamp)
+                    .unwrap();
+                map.deallocation = Some(MapDeallocation {
+                    timestamp: deallocation.timestamp,
+                    source: deallocation
+                        .sources
+                        .first()
+                        .map(|source| source.source),
+                });
             }
 
             let mut last_usage = MapUsage {

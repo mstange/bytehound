@@ -32,9 +32,9 @@ impl<K, T> VecVec<K, T> {
     }
 
     #[inline]
-    pub fn iter<'a>(
-        &'a self,
-    ) -> impl Iterator<Item = (&'a K, &'a [T])> + ExactSizeIterator + FusedIterator {
+    pub fn iter(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&K, &[T])> + FusedIterator {
         self.index.iter().map(move |&(ref key, offset, length)| {
             (
                 key,
@@ -44,7 +44,7 @@ impl<K, T> VecVec<K, T> {
     }
 
     #[inline]
-    pub fn par_iter<'a>(&'a self) -> impl ParallelIterator<Item = (&'a K, &'a [T])>
+    pub fn par_iter(&self) -> impl ParallelIterator<Item = (&K, &[T])>
     where
         K: Send + Sync,
         T: Send + Sync,
@@ -82,7 +82,7 @@ impl<K, T> VecVec<K, T> {
             |&(ref l_key, l_offset, l_length), &(ref r_key, r_offset, r_length)| {
                 let lhs = &storage[(l_offset as usize)..(l_offset + l_length) as usize];
                 let rhs = &storage[(r_offset as usize)..(r_offset + r_length) as usize];
-                return callback((l_key, lhs), (r_key, rhs));
+                callback((l_key, lhs), (r_key, rhs))
             },
         )
     }

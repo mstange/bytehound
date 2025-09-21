@@ -1,5 +1,4 @@
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
-use lz4_compress;
 use parking_lot::Mutex;
 use std::cmp::min;
 use std::io::{self, Write};
@@ -31,7 +30,7 @@ fn read_chunk(fp: &mut impl io::Read, buffer: &mut Vec<u8>) -> Result<(Vec<u8>, 
     }
 
     fp.read_exact(buffer)?;
-    let chunk = mem::replace(buffer, Vec::new());
+    let chunk = std::mem::take(buffer);
     Ok((chunk, kind == 1))
 }
 
@@ -63,10 +62,8 @@ impl<F: io::Read + Send + 'static> Lz4Reader<F> {
                     if decompress_tx.send((counter, chunk)).is_err() {
                         break;
                     }
-                } else {
-                    if output_tx_clone.send((counter, chunk)).is_err() {
-                        break;
-                    }
+                } else if output_tx_clone.send((counter, chunk)).is_err() {
+                    break;
                 }
 
                 counter += 1;

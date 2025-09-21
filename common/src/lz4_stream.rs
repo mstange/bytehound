@@ -59,7 +59,7 @@ impl<F: io::Read> Lz4Reader<F> {
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("unexpected kind"),
+                    "unexpected kind".to_string(),
                 ));
             }
         }
@@ -158,7 +158,7 @@ where
 
         let length = compression_buffer.len() as u32 - 5;
         LittleEndian::write_u32(&mut compression_buffer[1..5], length);
-        fp.write_all(&compression_buffer)?;
+        fp.write_all(compression_buffer)?;
 
         clear(compression_buffer);
     }
@@ -171,7 +171,7 @@ where
 {
     fp.write_u8(2)?;
     fp.write_u32::<LittleEndian>(data.len() as u32)?;
-    let result = fp.write_all(&data);
+    let result = fp.write_all(data);
     result?;
 
     Ok(data.len())
@@ -190,7 +190,7 @@ impl<F: io::Write> io::Write for Lz4Writer<F> {
 
             let mut fp = self.fp.as_mut().unwrap();
             if self.is_compressed {
-                return write_compressed(&mut fp, &mut self.compression_buffer, &slice);
+                return write_compressed(&mut fp, &mut self.compression_buffer, slice);
             } else {
                 return write_uncompressed(&mut fp, slice);
             }

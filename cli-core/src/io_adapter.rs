@@ -25,7 +25,7 @@ impl<T: fmt::Write> io::Write for IoAdapter<T> {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
         self.0
             .write_str(string)
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "formatting error"))?;
+            .map_err(|_| io::Error::other("formatting error"))?;
         Ok(buffer.len())
     }
 
@@ -36,6 +36,6 @@ impl<T: fmt::Write> io::Write for IoAdapter<T> {
     fn write_fmt(&mut self, args: fmt::Arguments) -> Result<(), io::Error> {
         self.0
             .write_fmt(args)
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "formatting error"))
+            .map_err(|_| io::Error::other("formatting error"))
     }
 }

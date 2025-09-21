@@ -7,7 +7,6 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
 
 use ahash::AHashMap as HashMap;
-use string_interner;
 
 use crate::frame::Frame;
 use crate::tree::Tree;
@@ -943,10 +942,10 @@ impl Data {
         (id.0 as usize) < self.maps.len()
     }
 
-    pub fn get_backtrace<'a>(
-        &'a self,
+    pub fn get_backtrace(
+        &self,
         id: BacktraceId,
-    ) -> impl SliceLikeIterator<Item = (FrameId, &'a Frame)> + Clone {
+    ) -> impl SliceLikeIterator<Item = (FrameId, &Frame)> {
         self.get_frame_ids(id)
             .iter()
             .rev()
@@ -957,24 +956,24 @@ impl Data {
         &self.group_stats[id.raw() as usize]
     }
 
-    pub fn all_backtraces<'a>(
-        &'a self,
+    pub fn all_backtraces(
+        &self,
     ) -> impl SliceLikeIterator<
         Item = (
             BacktraceId,
-            impl SliceLikeIterator<Item = (FrameId, &'a Frame)>,
+            impl SliceLikeIterator<Item = (FrameId, &Frame)>,
         ),
     > {
-        (0..self.backtraces.len()).into_iter().map(move |id| {
+        (0..self.backtraces.len()).map(move |id| {
             let id = BacktraceId::new(id as _);
             (id, self.get_backtrace(id))
         })
     }
 
-    pub fn get_non_inline_backtrace<'a>(
-        &'a self,
+    pub fn get_non_inline_backtrace(
+        &self,
         id: BacktraceId,
-    ) -> impl Iterator<Item = (FrameId, &'a Frame)> + FusedIterator + DoubleEndedIterator {
+    ) -> impl FusedIterator<Item = (FrameId, &Frame)> + DoubleEndedIterator {
         let mut last_address = None;
         self.get_backtrace(id).filter_map(move |(frame_id, frame)| {
             let ok = last_address
@@ -998,7 +997,7 @@ impl Data {
             }
 
             tree.add_allocation(
-                &allocation,
+                allocation,
                 allocation_id,
                 self.get_non_inline_backtrace(allocation.backtrace)
                     .map(|(frame_id, frame)| (frame.address(), frame_id)),
@@ -1019,7 +1018,7 @@ impl Data {
             }
 
             tree.add_allocation(
-                &allocation,
+                allocation,
                 allocation_id,
                 self.get_backtrace(allocation.backtrace)
                     .map(|(frame_id, frame)| {
@@ -1042,7 +1041,7 @@ impl Data {
     }
 
     pub fn dump_tree(&self, tree: &Tree<SourceKey, FrameId>) -> Vec<Vec<String>> {
-        dump_tree(&tree, self.initial_timestamp, |&frame_id| {
+        dump_tree(tree, self.initial_timestamp, |&frame_id| {
             let frame = &self.frames[frame_id];
             if let Some(function) = frame.any_function() {
                 let function = self.interner.resolve(function).unwrap();
@@ -1051,7 +1050,7 @@ impl Data {
                     let filename = &source[source.rfind("/").map(|index| index + 1).unwrap_or(0)..];
                     format!("{} [{}:{}]", function, filename, line)
                 } else {
-                    format!("{}", function)
+                    function.to_string()
                 }
             } else if let Some(library) = frame.library() {
                 format!(
@@ -1129,12 +1128,10 @@ impl Data {
                 let mut source: Cow<str> = self.interner().resolve(source).unwrap().into();
 
                 // We need this so that we can properly collapse the paths to the same file.
-                const DISTCC_PATTERN: &'static str = "/distccd_";
+                const DISTCC_PATTERN: &str = "/distccd_";
                 if let Some(index) = source.find(DISTCC_PATTERN) {
                     if source[index..]
-                        .chars()
-                        .skip(DISTCC_PATTERN.len() + 6)
-                        .next()
+                        .chars().nth(DISTCC_PATTERN.len() + 6)
                         == Some('/')
                     {
                         source = format!(
@@ -1146,9 +1143,9 @@ impl Data {
                     }
                 }
 
-                const DISTCC_STANDARD_PREFIX: &'static str = "/dev/shm/distcc/distccd_XXXXXX";
+                const DISTCC_STANDARD_PREFIX: &str = "/dev/shm/distcc/distccd_XXXXXX";
                 if source.starts_with(DISTCC_STANDARD_PREFIX) {
-                    source = format!("{}", &source[DISTCC_STANDARD_PREFIX.len()..]).into();
+                    source = source[DISTCC_STANDARD_PREFIX.len()..].to_string().into();
                 }
 
                 backtrace_to_src.insert(backtrace_id, (source, line));
@@ -1168,7 +1165,7 @@ impl Data {
             };
 
             let (source, line) = src;
-            let per_line = per_file.entry(source).or_insert_with(|| BTreeMap::new());
+            let per_line = per_file.entry(source).or_insert_with(BTreeMap::new);
             let stats = per_line
                 .entry(line)
                 .or_insert(CountAndSize { count: 0, size: 0 });
@@ -1197,7 +1194,7 @@ impl Data {
             .map(|(source, per_line)| {
                 let mut whole_file_count = 0;
                 let mut whole_file_size = 0;
-                for (_, entry) in &per_line {
+                for entry in per_line.values() {
                     whole_file_count += entry.count;
                     whole_file_size += entry.size;
                 }

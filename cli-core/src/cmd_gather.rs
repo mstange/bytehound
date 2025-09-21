@@ -33,8 +33,7 @@ impl io::Read for Wrapper {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
             if self.sigint.was_sent() {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
+                return Err(io::Error::other(
                     "interrupted by SIGINT",
                 ));
             }
@@ -154,8 +153,7 @@ fn connect<A: ToSocketAddrs>(target: A) -> Result<(TcpStream, File, String), io:
                 Ok(fp) => fp,
                 Err(error) => {
                     error!("Unable to create '{}': {}", filename, error);
-                    return Err(io::Error::new(
-                        io::ErrorKind::Other,
+                    return Err(io::Error::other(
                         "unable to create output file",
                     ));
                 }
@@ -165,7 +163,7 @@ fn connect<A: ToSocketAddrs>(target: A) -> Result<(TcpStream, File, String), io:
 
             Ok((socket, fp, filename))
         }
-        _ => return Err(io::Error::new(io::ErrorKind::Other, "unexpected message")),
+        _ => Err(io::Error::other("unexpected message")),
     }
 }
 
@@ -201,8 +199,7 @@ pub fn main(target: Option<&str>) -> Result<(), Box<dyn Error>> {
     let sigint = on_ctrlc();
     match target {
         None => {
-            let mut buffer = Vec::new();
-            buffer.resize(1024 * 8, 0);
+            let mut buffer = vec![0; 1024 * 8];
             let socket = UdpSocket::bind("0.0.0.0:43512").expect("cannot bind the UDP socket");
             socket
                 .set_read_timeout(Some(Duration::from_millis(100)))

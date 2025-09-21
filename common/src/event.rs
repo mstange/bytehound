@@ -390,7 +390,7 @@ impl<'a, C: Context> Readable<'a, C> for FramedEvent<'a> {
         let length = reader.read_u32()? as usize;
         let bytes = reader.read_cow(length)?;
         match bytes {
-            Cow::Borrowed(bytes) => match Event::read_from_buffer(&bytes) {
+            Cow::Borrowed(bytes) => match Event::read_from_buffer(bytes) {
                 Ok(event) => Ok(FramedEvent::Known(event)),
                 Err(_) => Ok(FramedEvent::Unknown(Cow::Borrowed(bytes))),
             },
@@ -405,17 +405,17 @@ impl<'a, C: Context> Readable<'a, C> for FramedEvent<'a> {
 impl<'a, C: Context> Writable<C> for FramedEvent<'a> {
     fn write_to<T: ?Sized + Writer<C>>(&self, writer: &mut T) -> Result<(), C::Error> {
         match self {
-            &FramedEvent::Known(ref event) => {
+            FramedEvent::Known(event) => {
                 let length = Writable::<C>::bytes_needed(event)? as u32;
                 writer.write_u32(length)?;
                 writer.write_value(event)?;
 
                 Ok(())
             }
-            &FramedEvent::Unknown(ref bytes) => {
+            FramedEvent::Unknown(bytes) => {
                 let length = bytes.len() as u32;
                 writer.write_u32(length)?;
-                writer.write_bytes(&bytes)?;
+                writer.write_bytes(bytes)?;
 
                 Ok(())
             }

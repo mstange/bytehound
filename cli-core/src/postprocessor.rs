@@ -223,12 +223,11 @@ where
                 }
             }
             Event::AddRegion { ref mut name, .. } => {
-                if anonymize != Anonymize::None {
-                    if name != "[anon:mmap]" && name != "[anon:bytehound]" && name != "[anon:glibc]"
+                if anonymize != Anonymize::None
+                    && name != "[anon:mmap]" && name != "[anon:bytehound]" && name != "[anon:glibc]"
                     {
                         *name = Cow::Borrowed("");
                     }
-                }
             }
             Event::RemoveRegion {
                 ref mut sources, ..

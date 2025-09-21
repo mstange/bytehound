@@ -204,7 +204,7 @@ impl Backtrace {
                 }
             }
             if !is_first {
-                write!(fmt, "\n")?;
+                writeln!(fmt)?;
             }
 
             is_first = false;
@@ -327,11 +327,11 @@ fn gen_keypoints(range: (u64, u64), max_points: usize) -> Vec<u64> {
 
     let mut ret = vec![];
     while left <= right {
-        ret.push(left as u64);
+        ret.push(left);
         left += scale;
     }
 
-    return ret;
+    ret
 }
 
 fn to_chrono(timestamp: u64) -> chrono::DateTime<chrono::Utc> {
@@ -457,7 +457,7 @@ trait List: Sized + Send + Sync {
     fn unfiltered_ids(&self) -> &[Self::Id] {
         self.unfiltered_ids_ref()
             .map(|map_ids| map_ids.as_slice())
-            .unwrap_or_else(|| Self::default_unfiltered_ids(&self.data_ref()))
+            .unwrap_or_else(|| Self::default_unfiltered_ids(self.data_ref()))
     }
 
     fn unfiltered_ids_iter(&self) -> std::iter::Copied<std::slice::Iter<Self::Id>> {
@@ -580,7 +580,7 @@ trait List: Sized + Send + Sync {
 
             let ids: Vec<_> = Self::create(lhs.data_ref().clone(), None, None)
                 .unfiltered_ids_par_iter()
-                .filter(|id| set.contains(&id))
+                .filter(|id| set.contains(id))
                 .collect();
             Ok(Self::create(
                 lhs.data_ref().clone(),
@@ -872,7 +872,7 @@ impl AllocationList {
             let allocation = self.data.get_allocation(id);
             let group = groups
                 .entry(allocation.backtrace)
-                .or_insert_with(|| Group::default());
+                .or_insert_with(Group::default);
             group.size += allocation.size;
             group.allocation_ids.push(id);
         }
@@ -1107,7 +1107,7 @@ fn finalize_datapoints(
         if datapoints.is_empty() {
             continue;
         }
-        *datapoints = expand_datapoints(&xs, &datapoints);
+        *datapoints = expand_datapoints(&xs, datapoints);
     }
 
     for index in 0..xs.len() {
@@ -1133,13 +1133,13 @@ fn prepare_allocation_graph_datapoints(
     let timestamp_min = ops_for_list
         .iter()
         .flat_map(|ops| ops.first())
-        .map(|op| get_timestamp(&data, *op))
+        .map(|op| get_timestamp(data, *op))
         .min()
         .unwrap_or(common::Timestamp::min());
     let timestamp_max = ops_for_list
         .iter()
         .flat_map(|ops| ops.last())
-        .map(|op| get_timestamp(&data, *op))
+        .map(|op| get_timestamp(data, *op))
         .max()
         .unwrap_or(common::Timestamp::min());
 
@@ -1152,7 +1152,7 @@ fn prepare_allocation_graph_datapoints(
         }
 
         let datapoints: Vec<_> =
-            build_allocation_timeline(&data, timestamp_min, timestamp_max, ops)
+            build_allocation_timeline(data, timestamp_min, timestamp_max, ops)
                 .into_iter()
                 .map(|point| {
                     xs.insert(point.timestamp);
@@ -1519,11 +1519,11 @@ impl Graph {
                 .map_err(|err| error(format!("failed to create a gradient: {}", err)))?,
         ));
 
-        return Ok(cloned);
+        Ok(cloned)
     }
 
     fn graph_kind(&self) -> Option<GraphKind> {
-        self.kind.or_else(|| {
+        self.kind.or({
             if !self.allocation_lists.is_empty() {
                 Some(GraphKind::Allocation(AllocationGraphKind::MemoryUsage))
             } else if !self.map_lists.is_empty() {
@@ -1600,10 +1600,10 @@ impl Graph {
 
         // This is a dirty hack, but it works.
         thread_local! {
-            static SCALE_X: Cell< (u64, u64) > = Cell::new( (0, 0) );
-            static SCALE_X_TOTAL: Cell< (u64, u64) > = Cell::new( (0, 0) );
-            static SCALE_Y: Cell< (u64, u64) > = Cell::new( (0, 0) );
-            static KIND: Cell< GraphKind > = Cell::new( GraphKind::Allocation( AllocationGraphKind::MemoryUsage ) );
+            static SCALE_X: Cell< (u64, u64) > = const { Cell::new( (0, 0) ) };
+            static SCALE_X_TOTAL: Cell< (u64, u64) > = const { Cell::new( (0, 0) ) };
+            static SCALE_Y: Cell< (u64, u64) > = const { Cell::new( (0, 0) ) };
+            static KIND: Cell< GraphKind > = const { Cell::new( GraphKind::Allocation( AllocationGraphKind::MemoryUsage ) ) };
         }
 
         macro_rules! impl_ranged {
@@ -1764,7 +1764,7 @@ impl Graph {
                     let relative_s = relative / 1_000_000;
 
                     if relative == 0 {
-                        format!("0")
+                        "0".to_string()
                     } else if relative < 1_000 {
                         format!("+{}us", relative)
                     } else if relative < 1_000_000 {
@@ -1775,7 +1775,7 @@ impl Graph {
                         let rh = relative_s / 3600;
                         let rm = (relative_s - rh * 3600) / 60;
                         let rs = relative_s - rh * 3600 - rm * 60;
-                        return format!("+{:02}:{:02}:{:02}", rh, rm, rs);
+                        format!("+{:02}:{:02}:{:02}", rh, rm, rs)
                     }
                 })
             }
@@ -1794,7 +1794,7 @@ impl Graph {
                 data.last_timestamp.as_usecs() + 1,
             ))
         });
-        SCALE_Y.with(|cell| cell.set((0, (max_usage + 1) as u64)));
+        SCALE_Y.with(|cell| cell.set((0, ((max_usage + 1)))));
         KIND.with(|cell| cell.set(graph_kind));
 
         let mut output = String::new();
@@ -1817,12 +1817,12 @@ impl Graph {
         let mut chart = chart
             .build_cartesian_2d(
                 TimeRange(x_min, x_max + 1),
-                SizeRange(0, (max_usage + 1) as u64),
+                SizeRange(0, (max_usage + 1)),
             )
             .map_err(|error| format!("failed to construct the chart builder: {}", error))?
             .set_secondary_coord(
                 TimeRangeOffset(x_min, x_max + 1),
-                SizeRange(0, (max_usage + 1) as u64),
+                SizeRange(0, (max_usage + 1)),
             );
 
         let mut colors = Vec::new();
@@ -1855,7 +1855,7 @@ impl Graph {
                     AreaSeries::new(
                         datapoints
                             .iter()
-                            .map(|&(x, y)| (x, y as u64))
+                            .map(|&(x, y)| (x, y))
                             .chain(std::iter::once((
                                 x_max,
                                 datapoints.last().copied().map(|(_, y)| y).unwrap_or(0),
@@ -1909,8 +1909,8 @@ impl Graph {
         if labels.iter().any(|label| label.is_some()) && !self.without_legend {
             chart
                 .configure_series_labels()
-                .background_style(&WHITE.mix(0.75))
-                .border_style(&BLACK)
+                .background_style(WHITE.mix(0.75))
+                .border_style(BLACK)
                 .position(SeriesLabelPosition::UpperLeft)
                 .draw()
                 .map_err(|error| format!("failed to draw the legend: {}", error))?;
@@ -2159,7 +2159,7 @@ impl Environment for NativeEnvironment {
     ) -> Result<(), Box<rhai::EvalAltResult>> {
         use std::io::Write;
 
-        let mut fp = File::create(&path).map_err(|error| {
+        let mut fp = File::create(path).map_err(|error| {
             Box::new(rhai::EvalAltResult::from(format!(
                 "failed to create {:?}: {}",
                 path, error
@@ -2200,7 +2200,7 @@ fn to_string(value: rhai::plugin::Dynamic) -> String {
         value.cast::<Duration>().decompose().to_string()
     } else if value.is::<Option<Duration>>() {
         if let Some(duration) = value.cast::<Option<Duration>>() {
-            format!("Some({})", duration.decompose().to_string())
+            format!("Some({})", duration.decompose())
         } else {
             "None".into()
         }
@@ -2322,10 +2322,10 @@ impl Engine {
             Duration(rhs.0 * lhs as f64)
         });
         engine.register_fn("*", |lhs: Duration, rhs: f64| -> Duration {
-            Duration(lhs.0 * rhs as f64)
+            Duration(lhs.0 * rhs)
         });
         engine.register_fn("*", |lhs: f64, rhs: Duration| -> Duration {
-            Duration(rhs.0 * lhs as f64)
+            Duration(rhs.0 * lhs)
         });
         engine.register_fn("+", |lhs: Duration, rhs: Duration| -> Duration {
             Duration(lhs.0 + rhs.0)
@@ -3168,7 +3168,7 @@ pub fn run_script(
 
     if let Some(data_path) = data_path {
         info!("Loading {:?}...", data_path);
-        let fp = File::open(&data_path)?;
+        let fp = File::open(data_path)?;
 
         let debug_symbols: &[PathBuf] = &[];
         let data = Loader::load_from_stream(fp, debug_symbols)?;
@@ -3184,8 +3184,7 @@ pub fn run_script(
         Ok(_) => {}
         Err(error) => {
             error!("{}", error);
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(std::io::Error::other(
                 "Failed to evaluate the script",
             ));
         }
@@ -3199,7 +3198,7 @@ pub fn run_script_slave(data_path: Option<&Path>) -> Result<(), std::io::Error> 
 
     if let Some(data_path) = data_path {
         info!("Loading {:?}...", data_path);
-        let fp = File::open(&data_path)?;
+        let fp = File::open(data_path)?;
 
         let debug_symbols: &[PathBuf] = &[];
         let data = Loader::load_from_stream(fp, debug_symbols)?;
@@ -3251,7 +3250,7 @@ pub fn run_script_slave(data_path: Option<&Path>) -> Result<(), std::io::Error> 
             }
         };
 
-        match engine.inner.compile_with_scope(&scope, &input) {
+        match engine.inner.compile_with_scope(&scope, input) {
             Ok(ast) => {
                 global_ast += ast;
                 let result = engine
@@ -3465,7 +3464,7 @@ impl ToCode for Duration {
 
 impl ToCode for HashSet<BacktraceId> {
     fn to_code_impl(&self, ctx: &mut ToCodeContext) {
-        ctx.output.push_str("[");
+        ctx.output.push('[');
         let mut is_first = true;
         for item in self {
             if is_first {
@@ -3475,13 +3474,13 @@ impl ToCode for HashSet<BacktraceId> {
             }
             write!(&mut ctx.output, "{}", item.raw()).unwrap();
         }
-        ctx.output.push_str("]");
+        ctx.output.push(']');
     }
 }
 
 impl ToCode for HashSet<MapId> {
     fn to_code_impl(&self, ctx: &mut ToCodeContext) {
-        ctx.output.push_str("[");
+        ctx.output.push('[');
         let mut is_first = true;
         for item in self {
             if is_first {
@@ -3491,7 +3490,7 @@ impl ToCode for HashSet<MapId> {
             }
             write!(&mut ctx.output, "{}", item.raw()).unwrap();
         }
-        ctx.output.push_str("]");
+        ctx.output.push(']');
     }
 }
 

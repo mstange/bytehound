@@ -670,7 +670,7 @@ where
     V: Clone,
 {
     fn drop(&mut self) {
-        while let Some(_) = self.next() {}
+        for _ in self.by_ref() {}
     }
 }
 
@@ -681,10 +681,7 @@ where
     type Item = (Range<u64>, V);
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let index = match self.index_opt {
-                Some(index) => index,
-                None => return None,
-            };
+            let index = self.index_opt?;
 
             let old = self.range_map.data.get_key(index).clone();
             if self.key.end <= old.start {

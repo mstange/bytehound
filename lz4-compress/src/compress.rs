@@ -90,10 +90,10 @@ fn each_u32_window(slice: &[u8], mut steps: usize, mut callback: impl FnMut(u32)
                 callback(x0);
                 if cfg!(target_endian = "little") {
                     x0 = x0 >> 8 | (x1 << 24);
-                    x1 = x1 << 8;
+                    x1 <<= 8;
                 } else if cfg!(target_endian = "big") {
                     x0 = x0 << 8 | (x1 >> 24);
-                    x1 = x1 >> 8;
+                    x1 >>= 8;
                 } else {
                     unreachable!();
                 }
@@ -437,8 +437,8 @@ impl<'a> Encoder<'a> {
 /// Compress all bytes of `input` into `output`.
 pub fn compress_into(input: &[u8], output: &mut Vec<u8>) {
     Encoder {
-        input: input,
-        output: output,
+        input,
+        output,
         cur: 0,
         dict: [!0; DICTIONARY_SIZE],
     }

@@ -2,7 +2,6 @@ use std::mem;
 use std::net::IpAddr;
 use std::ptr;
 
-use libc;
 
 #[cfg(unix)]
 pub fn get_local_ips() -> Vec<IpAddr> {
@@ -15,9 +14,9 @@ pub fn get_local_ips() -> Vec<IpAddr> {
     }
 
     let mut p = head;
-    while p != ptr::null_mut() {
+    while !p.is_null() {
         unsafe {
-            if (*p).ifa_addr != ptr::null_mut() {
+            if !(*p).ifa_addr.is_null() {
                 let addr = &*(*p).ifa_addr;
                 if addr.sa_family == libc::AF_INET as _ {
                     let addr: &libc::sockaddr_in = mem::transmute(addr);

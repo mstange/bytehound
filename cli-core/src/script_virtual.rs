@@ -100,7 +100,7 @@ impl Node {
         }
 
         if !node.is_dir() {
-            return Err(VfsErr::NotDir { path: path.into() }.into());
+            return Err(VfsErr::NotDir { path: path.into() });
         }
 
         Ok(node)
@@ -129,7 +129,7 @@ impl Node {
                 }
 
                 let node = Arc::new(Node {
-                    parent: Arc::downgrade(&self),
+                    parent: Arc::downgrade(self),
                     name: name.to_owned(),
                     kind: Mutex::new(NodeKind::Directory(Default::default())),
                 });
@@ -155,7 +155,7 @@ impl Node {
                     }
                 } else {
                     let node = Arc::new(Node {
-                        parent: Arc::downgrade(&self),
+                        parent: Arc::downgrade(self),
                         name: filename.to_owned(),
                         kind: Mutex::new(NodeKind::File(Default::default())),
                     });
@@ -177,6 +177,12 @@ pub struct VirtualEnvironment {
     cwd: String,
     root: Arc<Node>,
     pub output: Vec<ScriptOutputKind>,
+}
+
+impl Default for VirtualEnvironment {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl VirtualEnvironment {
@@ -233,7 +239,7 @@ impl crate::script::Environment for VirtualEnvironment {
     fn chdir(&mut self, path: &str) -> Result<(), Box<rhai::EvalAltResult>> {
         let path = self.normalize_path(path);
         self.root.get_directory_by_relative_path(&path[1..])?;
-        self.cwd = path.into();
+        self.cwd = path;
         Ok(())
     }
 

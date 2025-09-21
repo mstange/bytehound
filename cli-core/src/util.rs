@@ -1,4 +1,3 @@
-use ctrlc;
 use std::cmp::max;
 use std::fmt;
 use std::ops::Range;
@@ -130,22 +129,22 @@ pub fn table_to_string(table: &[Vec<String>]) -> String {
     for row in table {
         for (index, (cell, &width)) in row.iter().zip(widths.iter()).enumerate() {
             if index != 0 {
-                output.push_str(" ");
+                output.push(' ');
             }
 
             let mut len = cell.chars().count();
-            output.push_str(&cell);
+            output.push_str(cell);
             if index == max_column_count - 1 {
                 continue;
             }
 
             while len < width {
-                output.push_str(" ");
+                output.push(' ');
                 len += 1;
             }
         }
 
-        output.push_str("\n");
+        output.push('\n');
     }
 
     output

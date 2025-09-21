@@ -49,8 +49,7 @@ pub fn analyze_size(fp: impl Read + Send + 'static) -> Result<(), io::Error> {
     let mut stats = Vec::new();
     stats.resize_with(S_MAX, Stats::default);
 
-    let mut allocation_buckets = Vec::new();
-    allocation_buckets.resize(10, 0);
+    let mut allocation_buckets = vec![0; 10];
 
     fn elapsed_to_bucket(elapsed: Timestamp) -> usize {
         let s = elapsed.as_secs();

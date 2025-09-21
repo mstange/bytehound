@@ -49,8 +49,7 @@ where
     let header = match event {
         Event::Header(header) => header,
         _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
+            return Err(io::Error::other(
                 "data file doesn't start with a proper header",
             ));
         }

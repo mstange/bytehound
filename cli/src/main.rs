@@ -199,7 +199,7 @@ fn run(opt: Opt) -> Result<(), Box<dyn Error>> {
             export_as_fxprof(&data, None /*Some(0.000005)*/, data_out, |_, _| true)?;
         }
         Opt::Gather { target } => {
-            cli_core::cmd_gather::main(target.as_ref().map(|target| target.as_str()))?;
+            cli_core::cmd_gather::main(target.as_deref())?;
         }
         #[cfg(feature = "subcommand-server")]
         Opt::Server {
@@ -243,10 +243,10 @@ fn run(opt: Opt) -> Result<(), Box<dyn Error>> {
             cli_core::cmd_analyze_size::analyze_size(ifp)?;
         }
         Opt::Script { input, data, args } => {
-            cli_core::run_script(&input, data.as_ref().map(|path| path.as_path()), args)?;
+            cli_core::run_script(&input, data.as_deref(), args)?;
         }
         Opt::ScriptSlave { data } => {
-            cli_core::script::run_script_slave(data.as_ref().map(|path| path.as_path()))?;
+            cli_core::script::run_script_slave(data.as_deref())?;
         }
         Opt::Extract { input, output } => {
             cli_core::cmd_extract::extract(input, output)?;

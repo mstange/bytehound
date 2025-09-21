@@ -270,11 +270,7 @@ impl<'a> FxprofExporter<'a> {
 
         let native_symbol = self.resolve_library_symbol(frame.library());
 
-        let function_name_index = if let Some(id) = frame.function().or(frame.raw_function()) {
-            Some(self.resolve_string(id))
-        } else {
-            None
-        };
+        let function_name_index = frame.function().or(frame.raw_function()).map(|id| self.resolve_string(id));
 
         let source_location = SourceLocation {
             file_path: frame.source().map(|s| self.resolve_string(s)),

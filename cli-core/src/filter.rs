@@ -306,7 +306,7 @@ fn compile_backtrace_filter(
             if check_positive {
                 let matched_function =
                     if let Some(regex) = filter.only_passing_through_function.as_ref() {
-                        if let Some(ref function) = function {
+                        if let Some(function) = function {
                             regex.is_match(function)
                         } else {
                             false
@@ -317,7 +317,7 @@ fn compile_backtrace_filter(
 
                 let matched_source =
                     if let Some(regex) = filter.only_passing_through_source.as_ref() {
-                        if let Some(ref source) = source {
+                        if let Some(source) = source {
                             regex.is_match(source)
                         } else {
                             false
@@ -343,7 +343,7 @@ fn compile_backtrace_filter(
                 }
 
                 if let Some(regex) = filter.only_not_passing_through_function.as_ref() {
-                    if let Some(ref function) = function {
+                    if let Some(function) = function {
                         if regex.is_match(function) {
                             negative_cache.insert(frame_id, true);
                             negative_matched = true;
@@ -353,7 +353,7 @@ fn compile_backtrace_filter(
                 }
 
                 if let Some(regex) = filter.only_not_passing_through_source.as_ref() {
-                    if let Some(ref source) = source {
+                    if let Some(source) = source {
                         if regex.is_match(source) {
                             negative_cache.insert(frame_id, true);
                             negative_matched = true;
@@ -373,7 +373,7 @@ fn compile_backtrace_filter(
 
     if let Some(ref only_matching_backtraces) = filter.only_matching_backtraces {
         matched_backtraces = matched_backtraces
-            .intersection(&only_matching_backtraces)
+            .intersection(only_matching_backtraces)
             .copied()
             .collect();
     }
@@ -466,7 +466,7 @@ impl Compile for RawCommonFilter {
             only_address_at_most: self.only_address_at_most.unwrap_or(!0),
             only_allocated_after_at_least,
             only_allocated_until_at_most,
-            only_deallocated_between_inclusive: only_deallocated_between_inclusive,
+            only_deallocated_between_inclusive,
             only_alive_for_at_least: self
                 .only_alive_for_at_least
                 .unwrap_or(Duration::from_secs(0)),
@@ -883,7 +883,7 @@ impl TryMatch for RawCompiledCommonFilter {
         }
 
         if let Some(deallocation_timestamp) = allocation.deallocation_timestamp {
-            if !(deallocation_timestamp > self.only_leaked_or_deallocated_after) {
+            if deallocation_timestamp <= self.only_leaked_or_deallocated_after {
                 return false;
             }
         }
@@ -991,11 +991,10 @@ impl TryMatch for RawCompiledAllocationFilter {
                 }
             }
 
-            if was_deallocated {
-                if !(chain_lifetime_end > self.only_chain_leaked_or_deallocated_after) {
+            if was_deallocated
+                && (chain_lifetime_end <= self.only_chain_leaked_or_deallocated_after) {
                     return false;
                 }
-            }
 
             if let Some((min, max)) = self.only_chain_deallocated_between_inclusive {
                 if !was_deallocated {
@@ -1041,8 +1040,8 @@ impl TryMatch for RawCompiledAllocationFilter {
             }
 
             let stats = data.get_group_statistics(allocation.backtrace);
-            let total_allocations = stats.alloc_count as u64;
-            let leaked = (stats.alloc_count - stats.free_count) as u64;
+            let total_allocations = stats.alloc_count;
+            let leaked = stats.alloc_count - stats.free_count;
 
             if leaked
                 < self
@@ -1088,7 +1087,7 @@ impl TryMatch for RawCompiledAllocationFilter {
                 return false;
             }
 
-            if !allocation.in_non_main_arena() != value {
+            if allocation.in_non_main_arena() == value {
                 return false;
             }
         }
@@ -1154,13 +1153,13 @@ impl TryMatch for RawCompiledMapFilter {
         }
 
         if let Some(rss) = self.only_peak_rss_at_least {
-            if !(map.peak_rss > rss) {
+            if map.peak_rss <= rss {
                 return false;
             }
         }
 
         if let Some(rss) = self.only_peak_rss_at_most {
-            if !(map.peak_rss < rss) {
+            if map.peak_rss >= rss {
                 return false;
             }
         }

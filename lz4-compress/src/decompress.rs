@@ -160,7 +160,7 @@ impl<'a> Decoder<'a> {
         // following literal copied to the output buffer is.
 
         // Read the literals segment and output them without processing.
-        Self::output(&mut self.output, Self::take_imp(&mut self.input, literal)?);
+        Self::output(self.output, Self::take_imp(&mut self.input, literal)?);
 
         Ok(())
     }
@@ -262,8 +262,8 @@ impl<'a> Decoder<'a> {
 pub fn decompress_into(input: &[u8], output: &mut Vec<u8>) -> Result<(), Error> {
     // Decode into our vector.
     Decoder {
-        input: input,
-        output: output,
+        input,
+        output,
         token: 0,
     }
     .complete()?;

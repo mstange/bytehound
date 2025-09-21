@@ -97,8 +97,8 @@ impl Exporter {
         let timestamp = allocation.timestamp.as_usecs();
         output.write_u64::<NativeEndian>(1)?;
         output.write_u64::<NativeEndian>(slot as u64)?;
-        output.write_u64::<NativeEndian>(timestamp as u64)?;
-        output.write_u64::<NativeEndian>(allocation.size as u64)?;
+        output.write_u64::<NativeEndian>(timestamp)?;
+        output.write_u64::<NativeEndian>(allocation.size)?;
         Ok(())
     }
 
@@ -110,7 +110,7 @@ impl Exporter {
         let timestamp = allocation.timestamp.as_usecs();
         output.write_u64::<NativeEndian>(2)?;
         output.write_u64::<NativeEndian>(slot as u64)?;
-        output.write_u64::<NativeEndian>(timestamp as u64)?;
+        output.write_u64::<NativeEndian>(timestamp)?;
         output.write_u64::<NativeEndian>(0)?;
         Ok(())
     }
@@ -123,8 +123,8 @@ impl Exporter {
         let timestamp = new_allocation.timestamp.as_usecs();
         output.write_u64::<NativeEndian>(3)?;
         output.write_u64::<NativeEndian>(slot as u64)?;
-        output.write_u64::<NativeEndian>(timestamp as u64)?;
-        output.write_u64::<NativeEndian>(new_allocation.size as u64)?;
+        output.write_u64::<NativeEndian>(timestamp)?;
+        output.write_u64::<NativeEndian>(new_allocation.size)?;
         Ok(())
     }
 

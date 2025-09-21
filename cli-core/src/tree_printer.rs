@@ -44,7 +44,7 @@ fn dump_node<K: PartialEq + Clone, V, F: Fn(&V) -> String>(
     if let Some(value) = value {
         line.push(format!("{}{}", indentation, printer(value)));
     } else {
-        line.push(format!("▒"));
+        line.push("▒".to_string());
     }
 
     output.push(line);
@@ -52,9 +52,9 @@ fn dump_node<K: PartialEq + Clone, V, F: Fn(&V) -> String>(
     let mut child_indentation = String::new();
     for &is_last in stack.iter() {
         if is_last {
-            child_indentation.push_str(" ");
+            child_indentation.push(' ');
         } else {
-            child_indentation.push_str("|");
+            child_indentation.push('|');
         }
     }
 
@@ -62,10 +62,10 @@ fn dump_node<K: PartialEq + Clone, V, F: Fn(&V) -> String>(
     for (index, &(_, child_id)) in tree.get_node(node_id).children.iter().enumerate() {
         let mut next_indentation = child_indentation.clone();
         if index + 1 == children_count {
-            next_indentation.push_str("└");
+            next_indentation.push('└');
             stack.push(true);
         } else {
-            next_indentation.push_str("├");
+            next_indentation.push('├');
             stack.push(false);
         }
 

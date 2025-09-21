@@ -13,7 +13,7 @@ fn dump_collation_impl<O: FnMut(&str) -> Result<(), E>, K: PartialEq + Clone, E>
     let node = tree.get_node(node_id);
 
     if let Some(value) = node.value() {
-        let mut buffer = cache.pop().unwrap_or(String::new());
+        let mut buffer = cache.pop().unwrap_or_default();
         let library = value
             .library()
             .map(|id| data.interner().resolve(id).unwrap())
@@ -41,7 +41,7 @@ fn dump_collation_impl<O: FnMut(&str) -> Result<(), E>, K: PartialEq + Clone, E>
     }
 
     if node.self_count != 0 {
-        let mut buffer = cache.pop().unwrap_or(String::new());
+        let mut buffer = cache.pop().unwrap_or_default();
         write!(&mut buffer, "{} {}", stack.join(";"), node.self_size).unwrap();
 
         output(&buffer)?;
