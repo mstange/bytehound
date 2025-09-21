@@ -1796,7 +1796,7 @@ impl Graph {
                 data.last_timestamp.as_usecs() + 1,
             ))
         });
-        SCALE_Y.with(|cell| cell.set((0, ((max_usage + 1)))));
+        SCALE_Y.with(|cell| cell.set((0, (max_usage + 1))));
         KIND.with(|cell| cell.set(graph_kind));
 
         let mut output = String::new();

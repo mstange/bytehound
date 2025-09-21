@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
-use std::u64;
 
 use ahash::AHashSet as HashSet;
 use string_interner::Symbol;
