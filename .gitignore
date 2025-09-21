@@ -7,3 +7,4 @@ webui/dist
 webui/node_modules
 replay/replay
 replay/generated.inc
+/samples
