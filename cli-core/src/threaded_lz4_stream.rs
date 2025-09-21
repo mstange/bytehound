@@ -24,10 +24,8 @@ fn read_chunk(fp: &mut impl io::Read, buffer: &mut Vec<u8>) -> Result<(Vec<u8>, 
     }
 
     let length = fp.read_u32::<LittleEndian>()? as usize;
-    buffer.reserve(length);
-    unsafe {
-        buffer.set_len(length);
-    }
+    buffer.clear();
+    buffer.resize(length, 0);
 
     fp.read_exact(buffer)?;
     let chunk = std::mem::take(buffer);
