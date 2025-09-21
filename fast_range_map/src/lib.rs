@@ -680,99 +680,83 @@ where
 {
     type Item = (Range<u64>, V);
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let index = self.index_opt?;
+        let index = self.index_opt?;
 
-            let old = self.range_map.data.get_key(index).clone();
-            if self.key.end <= old.start {
-                // The new key ends *before* this range starts, so there's no overlap.
-                //
-                //     |OOO|
+        let old = self.range_map.data.get_key(index).clone();
+        if self.key.end <= old.start {
+            // The new key ends *before* this range starts, so there's no overlap.
+            //
+            //     |OOO|
+            // |NNN|
+            //
+            self.index_opt = None;
+            return None;
+        }
+
+        if old.start >= self.key.start && old.end <= self.key.end {
+            // The old range is completely covered by the new one.
+
+            if old.end == self.key.end {
+                // |OOO|????    (old range is not kept; fin)
                 // |NNN|
-                //
-                self.index_opt = None;
-                return None;
-            }
-
-            if old.start >= self.key.start && old.end <= self.key.end {
-                // The old range is completely covered by the new one.
-
-                if old.end == self.key.end {
-                    // |OOO|????    (old range is not kept; fin)
-                    // |NNN|
-                    let (_, entry) = self.range_map.data.remove_and_get_next_index(index);
-                    self.range_map.map.remove(&old.end);
-                    self.index_opt = None;
-                    return Some(entry);
-                }
-
-                // |OOO|????    (old range is not kept; continue)
-                // |NNNNNNN|
-                // ---------
-                //   |OOO|??    (old range is not kept; continue)
-                // |NNNNNNN|
-
-                let (next_index, entry) = self.range_map.data.remove_and_get_next_index(index);
+                let (_, entry) = self.range_map.data.remove_and_get_next_index(index);
                 self.range_map.map.remove(&old.end);
-                self.index_opt = next_index;
+                self.index_opt = None;
                 return Some(entry);
             }
 
-            // The old range is partially covered by the new one.
-
-            if self.key.start > old.start && self.key.end < old.end {
-                // |OOOOOOO|    (old range is kept, but is chopped into two pieces; fin)
-                //   |NNN|
-                //
-
-                let value = self.range_map.data.get_value(index).clone();
-                self.range_map.data.get_key_mut(index).end = self.key.start;
-                self.range_map.map.remove(&old.end);
-                self.range_map.map.insert(self.key.start, index);
-                let new_index =
-                    self.range_map
-                        .data
-                        .insert_after(index, self.key.end..old.end, value.clone());
-                self.range_map.map.insert(old.end, new_index);
-
-                self.index_opt = None;
-                return Some((self.key.clone(), value));
-            }
-
-            if self.key.start <= old.start && self.key.end > old.start {
-                //   |OOOOO|    (old range is kept, but is chopped at the start; fin)
-                // |NNN|
-                // ---------
-                // |OOOOO|      (old range is kept, but is chopped at the start; fin)
-                // |NNN|
-
-                let old_key = self.range_map.data.get_key_mut(index);
-                let chopped_key = old_key.start..self.key.end;
-                old_key.start = self.key.end;
-                let value = self.range_map.data.get_value(index).clone();
-
-                self.index_opt = None;
-                return Some((chopped_key, value));
-            }
-
-            if self.key.end == old.end {
-                // |OOOOO|    (old range is kept, but is chopped at the end; fin)
-                //   |NNN|
-                let old_key = self.range_map.data.get_key_mut(index);
-                let chopped_key = self.key.start..old_key.end;
-                old_key.end = self.key.start;
-                self.range_map.map.remove(&old.end);
-                self.range_map.map.insert(self.key.start, index);
-                let value = self.range_map.data.get_value(index).clone();
-
-                self.index_opt = None;
-                return Some((chopped_key, value));
-            }
-
+            // |OOO|????    (old range is not kept; continue)
+            // |NNNNNNN|
             // ---------
-            // |OOOOO|??    (old range is kept, but is chopped at the end; continue)
-            //     |NNN|
+            //   |OOO|??    (old range is not kept; continue)
+            // |NNNNNNN|
 
+            let (next_index, entry) = self.range_map.data.remove_and_get_next_index(index);
+            self.range_map.map.remove(&old.end);
+            self.index_opt = next_index;
+            return Some(entry);
+        }
+
+        // The old range is partially covered by the new one.
+
+        if self.key.start > old.start && self.key.end < old.end {
+            // |OOOOOOO|    (old range is kept, but is chopped into two pieces; fin)
+            //   |NNN|
+            //
+
+            let value = self.range_map.data.get_value(index).clone();
+            self.range_map.data.get_key_mut(index).end = self.key.start;
+            self.range_map.map.remove(&old.end);
+            self.range_map.map.insert(self.key.start, index);
+            let new_index =
+                self.range_map
+                    .data
+                    .insert_after(index, self.key.end..old.end, value.clone());
+            self.range_map.map.insert(old.end, new_index);
+
+            self.index_opt = None;
+            return Some((self.key.clone(), value));
+        }
+
+        if self.key.start <= old.start && self.key.end > old.start {
+            //   |OOOOO|    (old range is kept, but is chopped at the start; fin)
+            // |NNN|
+            // ---------
+            // |OOOOO|      (old range is kept, but is chopped at the start; fin)
+            // |NNN|
+
+            let old_key = self.range_map.data.get_key_mut(index);
+            let chopped_key = old_key.start..self.key.end;
+            old_key.start = self.key.end;
+            let value = self.range_map.data.get_value(index).clone();
+
+            self.index_opt = None;
+            return Some((chopped_key, value));
+        }
+
+        if self.key.end == old.end {
+            // |OOOOO|    (old range is kept, but is chopped at the end; fin)
+            //   |NNN|
             let old_key = self.range_map.data.get_key_mut(index);
             let chopped_key = self.key.start..old_key.end;
             old_key.end = self.key.start;
@@ -780,9 +764,23 @@ where
             self.range_map.map.insert(self.key.start, index);
             let value = self.range_map.data.get_value(index).clone();
 
-            self.index_opt = self.range_map.data.next_index(index);
+            self.index_opt = None;
             return Some((chopped_key, value));
         }
+
+        // ---------
+        // |OOOOO|??    (old range is kept, but is chopped at the end; continue)
+        //     |NNN|
+
+        let old_key = self.range_map.data.get_key_mut(index);
+        let chopped_key = self.key.start..old_key.end;
+        old_key.end = self.key.start;
+        self.range_map.map.remove(&old.end);
+        self.range_map.map.insert(self.key.start, index);
+        let value = self.range_map.data.get_value(index).clone();
+
+        self.index_opt = self.range_map.data.next_index(index);
+        return Some((chopped_key, value));
     }
 }
 
