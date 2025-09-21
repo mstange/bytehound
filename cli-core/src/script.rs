@@ -338,7 +338,7 @@ fn to_chrono(timestamp: u64) -> chrono::DateTime<chrono::Utc> {
     use chrono::prelude::*;
 
     let secs = timestamp / 1_000_000;
-    Utc.timestamp(secs as i64, ((timestamp - secs * 1_000_000) * 1000) as u32)
+    Utc.timestamp_opt(secs as i64, ((timestamp - secs * 1_000_000) * 1000) as u32).unwrap()
 }
 
 fn expand_datapoints<V>(xs: &[u64], datapoints: &[(u64, V)]) -> Vec<(u64, V)>
@@ -2344,21 +2344,21 @@ impl Engine {
 
         {
             let env = env.clone();
-            engine.register_result_fn("mkdir_p", move |path: &str| env.lock().mkdir_p(path));
+            engine.register_fn("mkdir_p", move |path: &str| env.lock().mkdir_p(path));
         }
         {
             let env = env.clone();
-            engine.register_result_fn("chdir", move |path: &str| env.lock().chdir(path));
+            engine.register_fn("chdir", move |path: &str| env.lock().chdir(path));
         }
         {
             let env = env.clone();
-            engine.register_result_fn("exit", move |errorcode: i64| {
+            engine.register_fn("exit", move |errorcode: i64| {
                 env.lock().exit(Some(errorcode as i32))
             });
         }
         {
             let env = env.clone();
-            engine.register_result_fn("exit", move || env.lock().exit(None));
+            engine.register_fn("exit", move || env.lock().exit(None));
         }
 
         // DSL functions.
@@ -2371,11 +2371,11 @@ impl Engine {
         engine.register_type::<Backtrace>();
         engine.register_type::<Graph>();
         engine.register_fn("graph", Graph::new);
-        engine.register_result_fn("add", Graph::add);
-        engine.register_result_fn("add", Graph::add_with_label);
-        engine.register_result_fn("add", Graph::add_group);
-        engine.register_result_fn("add", Graph::add_maps);
-        engine.register_result_fn("add", Graph::add_maps_with_label);
+        engine.register_fn("add", Graph::add);
+        engine.register_fn("add", Graph::add_with_label);
+        engine.register_fn("add", Graph::add_group);
+        engine.register_fn("add", Graph::add_maps);
+        engine.register_fn("add", Graph::add_maps_with_label);
         engine.register_fn("trim_left", Graph::trim_left);
         engine.register_fn("trim_right", Graph::trim_right);
         engine.register_fn("trim", Graph::trim);
@@ -2385,14 +2385,14 @@ impl Engine {
         engine.register_fn("without_legend", Graph::without_legend);
         engine.register_fn("without_axes", Graph::without_axes);
         engine.register_fn("without_grid", Graph::without_grid);
-        engine.register_result_fn("show_memory_usage", Graph::show_memory_usage);
-        engine.register_result_fn("show_live_allocations", Graph::show_live_allocations);
-        engine.register_result_fn("show_new_allocations", Graph::show_new_allocations);
-        engine.register_result_fn("show_deallocations", Graph::show_deallocations);
-        engine.register_result_fn("show_rss", Graph::show_rss);
-        engine.register_result_fn("show_address_space", Graph::show_address_space);
+        engine.register_fn("show_memory_usage", Graph::show_memory_usage);
+        engine.register_fn("show_live_allocations", Graph::show_live_allocations);
+        engine.register_fn("show_new_allocations", Graph::show_new_allocations);
+        engine.register_fn("show_deallocations", Graph::show_deallocations);
+        engine.register_fn("show_rss", Graph::show_rss);
+        engine.register_fn("show_address_space", Graph::show_address_space);
 
-        engine.register_result_fn(
+        engine.register_fn(
             "with_gradient_color_scheme",
             Graph::with_gradient_color_scheme,
         );
@@ -2686,7 +2686,7 @@ impl Engine {
             AllocationGroupList::sort_by_count_descending,
         );
         engine.register_fn("ungroup", AllocationGroupList::ungroup);
-        engine.register_indexer_get_result(AllocationGroupList::get);
+        engine.register_indexer_get(AllocationGroupList::get);
         engine.register_fn("take", AllocationGroupList::take);
         engine.register_iterator::<AllocationGroupList>();
 
@@ -2756,7 +2756,7 @@ impl Engine {
 
         {
             let data = args.data.clone();
-            engine.register_result_fn("data", move || {
+            engine.register_fn("data", move || {
                 if let Some(ref data) = data {
                     Ok(DataRef(data.clone()))
                 } else {
@@ -2768,7 +2768,7 @@ impl Engine {
         {
             let data = args.data.clone();
             let allocation_ids = args.allocation_ids.clone();
-            engine.register_result_fn("allocations", move || {
+            engine.register_fn("allocations", move || {
                 if let Some(ref data) = data {
                     Ok(AllocationList {
                         data: DataRef(data.clone()),
@@ -2784,7 +2784,7 @@ impl Engine {
         {
             let data = args.data.clone();
             let map_ids = args.map_ids.clone();
-            engine.register_result_fn("maps", move || {
+            engine.register_fn("maps", move || {
                 if let Some(ref data) = data {
                     Ok(MapList {
                         data: DataRef(data.clone()),
@@ -2799,21 +2799,21 @@ impl Engine {
 
         {
             let env = env.clone();
-            engine.register_result_fn("load", move |path: String| {
+            engine.register_fn("load", move |path: String| {
                 Ok(DataRef(env.lock().load(path)?))
             });
         }
 
         {
             let env = env.clone();
-            engine.register_result_fn("save", move |graph: &mut Graph, path: String| {
+            engine.register_fn("save", move |graph: &mut Graph, path: String| {
                 Graph::save(graph, &mut *env.lock(), path)
             });
         }
         {
             let env = env.clone();
             let graph_counter = graph_counter.clone();
-            engine.register_result_fn("save", move |graph: &mut Graph| {
+            engine.register_fn("save", move |graph: &mut Graph| {
                 Graph::save(
                     graph,
                     &mut *env.lock(),
@@ -2823,7 +2823,7 @@ impl Engine {
         }
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "save_each_series_as_graph",
                 move |graph: &mut Graph, path: String| {
                     Graph::save_each_series_as_graph(graph, &mut *env.lock(), path)
@@ -2832,13 +2832,13 @@ impl Engine {
         }
         {
             let env = env.clone();
-            engine.register_result_fn("save_each_series_as_graph", move |graph: &mut Graph| {
+            engine.register_fn("save_each_series_as_graph", move |graph: &mut Graph| {
                 Graph::save_each_series_as_graph(graph, &mut *env.lock(), ".".into())
             });
         }
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "save_each_series_as_flamegraph",
                 move |graph: &mut Graph, path: String| {
                     Graph::save_each_series_as_flamegraph(graph, &mut *env.lock(), path)
@@ -2847,7 +2847,7 @@ impl Engine {
         }
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "save_each_series_as_flamegraph",
                 move |graph: &mut Graph| {
                     Graph::save_each_series_as_flamegraph(graph, &mut *env.lock(), ".".into())
@@ -2856,7 +2856,7 @@ impl Engine {
         }
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "save_as_flamegraph",
                 move |list: &mut AllocationList, path: String| {
                     AllocationList::save_as_flamegraph(list, &mut *env.lock(), path)
@@ -2866,7 +2866,7 @@ impl Engine {
         {
             let env = env.clone();
             let flamegraph_counter = flamegraph_counter.clone();
-            engine.register_result_fn("save_as_flamegraph", move |list: &mut AllocationList| {
+            engine.register_fn("save_as_flamegraph", move |list: &mut AllocationList| {
                 AllocationList::save_as_flamegraph(
                     list,
                     &mut *env.lock(),
@@ -2876,7 +2876,7 @@ impl Engine {
         }
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "save_as_graph",
                 move |list: &mut AllocationList, path: String| {
                     AllocationList::save_as_graph(list, &mut *env.lock(), path)
@@ -2886,7 +2886,7 @@ impl Engine {
         {
             let env = env.clone();
             let graph_counter = graph_counter.clone();
-            engine.register_result_fn("save_as_graph", move |list: &mut AllocationList| {
+            engine.register_fn("save_as_graph", move |list: &mut AllocationList| {
                 AllocationList::save_as_graph(
                     list,
                     &mut *env.lock(),
@@ -2911,7 +2911,7 @@ impl Engine {
 
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "println",
                 move |a0: rhai::plugin::Dynamic, a1: rhai::plugin::Dynamic| {
                     let a0 = to_string(a0);
@@ -2925,7 +2925,7 @@ impl Engine {
 
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "println",
                 move |a0: rhai::plugin::Dynamic,
                       a1: rhai::plugin::Dynamic,
@@ -2942,7 +2942,7 @@ impl Engine {
 
         {
             let env = env.clone();
-            engine.register_result_fn(
+            engine.register_fn(
                 "println",
                 move |a0: rhai::plugin::Dynamic,
                       a1: rhai::plugin::Dynamic,
@@ -2961,38 +2961,38 @@ impl Engine {
 
         macro_rules! register_list {
             ($ty_name:ident) => {{
-                engine.register_result_fn( "+", $ty_name::rhai_merge );
-                engine.register_result_fn( "-", $ty_name::rhai_substract );
-                engine.register_result_fn( "&", $ty_name::rhai_intersect );
+                engine.register_fn( "+", $ty_name::rhai_merge );
+                engine.register_fn( "-", $ty_name::rhai_substract );
+                engine.register_fn( "&", $ty_name::rhai_intersect );
                 engine.register_fn( "len", $ty_name::len );
-                engine.register_indexer_get_result( $ty_name::rhai_get );
+                engine.register_indexer_get( $ty_name::rhai_get );
 
-                engine.register_result_fn( "only_passing_through_function", |list: &mut $ty_name, regex: String| {
+                engine.register_fn( "only_passing_through_function", |list: &mut $ty_name, regex: String| {
                     let regex = regex::Regex::new( &regex ).map_err( |error| Box::new( rhai::EvalAltResult::from( format!( "failed to compile regex: {}", error ) ) ) )?;
                     Ok( list.add_filter_once( |filter| filter.backtrace_filter.only_passing_through_function.is_some(), |filter|
                         filter.backtrace_filter.only_passing_through_function = Some( regex )
                     ))
                 });
-                engine.register_result_fn( "only_not_passing_through_function", |list: &mut $ty_name, regex: String| {
+                engine.register_fn( "only_not_passing_through_function", |list: &mut $ty_name, regex: String| {
                     let regex = regex::Regex::new( &regex ).map_err( |error| Box::new( rhai::EvalAltResult::from( format!( "failed to compile regex: {}", error ) ) ) )?;
                     Ok( list.add_filter_once( |filter| filter.backtrace_filter.only_not_passing_through_function.is_some(), |filter|
                         filter.backtrace_filter.only_not_passing_through_function = Some( regex )
                     ))
                 });
-                engine.register_result_fn( "only_passing_through_source", |list: &mut $ty_name, regex: String| {
+                engine.register_fn( "only_passing_through_source", |list: &mut $ty_name, regex: String| {
                     let regex = regex::Regex::new( &regex ).map_err( |error| Box::new( rhai::EvalAltResult::from( format!( "failed to compile regex: {}", error ) ) ) )?;
                     Ok( list.add_filter_once( |filter| filter.backtrace_filter.only_passing_through_source.is_some(), |filter|
                         filter.backtrace_filter.only_passing_through_source = Some( regex )
                     ))
                 });
-                engine.register_result_fn( "only_not_passing_through_source", |list: &mut $ty_name, regex: String| {
+                engine.register_fn( "only_not_passing_through_source", |list: &mut $ty_name, regex: String| {
                     let regex = regex::Regex::new( &regex ).map_err( |error| Box::new( rhai::EvalAltResult::from( format!( "failed to compile regex: {}", error ) ) ) )?;
                     Ok( list.add_filter_once( |filter| filter.backtrace_filter.only_not_passing_through_source.is_some(), |filter|
                         filter.backtrace_filter.only_not_passing_through_source = Some( regex )
                     ))
                 });
 
-                engine.register_result_fn( "only_matching_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
+                engine.register_fn( "only_matching_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
                     let mut set = HashSet::new();
                     gather_backtrace_ids( &mut set, ids )?;
 
@@ -3014,7 +3014,7 @@ impl Engine {
                     }) )
                 });
 
-                engine.register_result_fn( "only_not_matching_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
+                engine.register_fn( "only_not_matching_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
                     let mut set = HashSet::new();
                     gather_backtrace_ids( &mut set, ids )?;
 
@@ -3023,7 +3023,7 @@ impl Engine {
                     }))
                 });
 
-                engine.register_result_fn( "only_matching_deallocation_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
+                engine.register_fn( "only_matching_deallocation_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
                     let mut set = HashSet::new();
                     gather_backtrace_ids( &mut set, ids )?;
 
@@ -3036,7 +3036,7 @@ impl Engine {
                     }))
                 });
 
-                engine.register_result_fn( "only_not_matching_deallocation_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
+                engine.register_fn( "only_not_matching_deallocation_backtraces", |list: &mut $ty_name, ids: rhai::Dynamic| {
                     let mut set = HashSet::new();
                     gather_backtrace_ids( &mut set, ids )?;
 
@@ -3066,7 +3066,7 @@ impl Engine {
                 register_filter!( $ty_name, common_filter.only_leaked, bool );
                 register_filter!( $ty_name, common_filter.only_temporary, bool );
 
-                engine.register_result_fn( "only_alive_at", |list: &mut $ty_name, xs: rhai::Array| -> Result< $ty_name, Box< rhai::EvalAltResult > > {
+                engine.register_fn( "only_alive_at", |list: &mut $ty_name, xs: rhai::Array| -> Result< $ty_name, Box< rhai::EvalAltResult > > {
                     let mut xs_cast = Vec::new();
                     for value in xs {
                         if let Some( value ) = value.clone().try_cast::< Duration >() {
@@ -3081,7 +3081,7 @@ impl Engine {
             }};
         }
 
-        engine.register_result_fn(
+        engine.register_fn(
             "only_from_maps",
             |list: &mut AllocationList, ids: rhai::Dynamic| {
                 let mut set = HashSet::new();
