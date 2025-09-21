@@ -780,7 +780,7 @@ where
         let value = self.range_map.data.get_value(index).clone();
 
         self.index_opt = self.range_map.data.next_index(index);
-        return Some((chopped_key, value));
+        Some((chopped_key, value))
     }
 }
 
