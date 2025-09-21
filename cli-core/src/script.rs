@@ -3110,7 +3110,7 @@ impl Engine {
             Ok(value) => {
                 if value.is::<AllocationList>() {
                     Ok(Some(EvalOutput::AllocationList(
-                        value.cast::<AllocationList>(),
+                        Box::new(value.cast::<AllocationList>()),
                     )))
                 } else if value.is::<MapList>() {
                     Ok(Some(EvalOutput::MapList(value.cast::<MapList>())))
@@ -3131,7 +3131,7 @@ impl Engine {
 }
 
 pub enum EvalOutput {
-    AllocationList(AllocationList),
+    AllocationList(Box<AllocationList>),
     MapList(MapList),
 }
 
