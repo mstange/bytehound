@@ -3,14 +3,14 @@ use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::process;
-use std::{collections::HashMap, env};
+use std::env;
 
 use log::{error, log_enabled};
 
 use structopt::StructOpt;
 
 use cli_core::{
-    export_as_fxprof, export_as_heaptrack, export_as_replay, postprocess, Allocation, Anonymize,
+    export_as_fxprof, export_as_heaptrack, export_as_replay, postprocess, Anonymize,
     Loader,
 };
 

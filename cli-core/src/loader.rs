@@ -609,7 +609,7 @@ impl Loader {
                     .map(|last_range| last_range.end == region.start)
                     .unwrap_or(false)
                 {
-                    let mut last_range = self.frame_skip_ranges.last_mut().unwrap();
+                    let last_range = self.frame_skip_ranges.last_mut().unwrap();
                     last_range.end = region.end;
                 } else {
                     self.frame_skip_ranges.push(region.start..region.end);
