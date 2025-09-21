@@ -79,8 +79,9 @@ fn bench_fast_range_map(input: &[(Range<u64>, u64)]) -> u64 {
     c as u64
 }
 
-#[inline(never)]
 type BenchmarkData = [(Range<u64>, u64)];
+
+#[inline(never)]
 fn run_benches(c: &mut Criterion, name: &str, run: fn(&BenchmarkData) -> u64) {
     let input_random = generate_random();
     let input_sequential = generate_sequential();
