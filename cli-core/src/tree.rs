@@ -117,8 +117,9 @@ where
                 node.total_first_timestamp = min(node.total_first_timestamp, timestamp);
                 node.total_last_timestamp = max(node.total_last_timestamp, timestamp);
             }
-            let child_id = self.get_child_id(node_id, &key);
-            let child_id = if child_id.is_none() {
+            let child_id = if let Some(id) = self.get_child_id(node_id, &key) {
+                id
+            } else {
                 let child_node = Node {
                     key: MaybeUninit::new(key.clone()),
                     value: MaybeUninit::new(value),
@@ -137,8 +138,6 @@ where
                 self.nodes.push(child_node);
                 self.nodes[node_id as usize].children.push((key, child_id));
                 child_id
-            } else {
-                child_id.unwrap()
             };
 
             node_id = child_id;
