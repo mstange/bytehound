@@ -795,7 +795,7 @@ fn test_mmap_impl(use_set_vma_anon_name: bool) {
     assert!(a4.regions[1].deallocation.is_none());
 
     assert_ne!(a4.regions[0].timestamp, a4.regions[1].timestamp);
-    assert_eq!(a4.regions[0].address, a4.regions[0].address);
+    assert_ne!(a4.regions[0].address, a4.regions[1].address);
 
     // Partially deallocated in the middle.
     let a5 = iter.next().unwrap();
