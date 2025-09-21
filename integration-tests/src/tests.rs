@@ -339,7 +339,7 @@ impl Analysis {
     fn allocations_from_source<'a>(
         &'a self,
         source: &'a str,
-    ) -> impl Iterator<Item = &Allocation> + 'a {
+    ) -> impl Iterator<Item = &'a Allocation> + 'a {
         self.response
             .allocations
             .iter()
@@ -581,10 +581,10 @@ fn map_to_target(
 
     if let Some(runner) = std::env::var_os("MEMORY_PROFILER_TEST_RUNNER") {
         args = std::iter::once(executable)
-            .chain(args.into_iter())
+            .chain(args)
             .collect();
         executable = runner;
-        if let Some(index) = envs.iter().position(|&(ref key, _)| key == "LD_PRELOAD") {
+        if let Some(index) = envs.iter().position(|(key, _)| key == "LD_PRELOAD") {
             let (_, value) = envs.remove(index);
             envs.push(("TARGET_LD_PRELOAD".into(), value));
         }
@@ -742,7 +742,7 @@ fn test_mmap_impl(use_set_vma_anon_name: bool) {
     assert_eq!(a1.regions.len(), 1);
     assert_eq!(a1.size, 5 * 4096);
     assert_eq!(a1.peak_rss, 2 * 4096);
-    assert!(!a1.source.is_none());
+    assert!(a1.source.is_some());
     assert!(a1.deallocation.is_none());
     assert_eq!(a1.usage_history.len(), 2);
     assert_eq!(a1.usage_history[0].address_space, 5 * 4096);
@@ -756,7 +756,7 @@ fn test_mmap_impl(use_set_vma_anon_name: bool) {
     assert_eq!(a2.name, "[anon:mmap]");
     assert_eq!(a2.regions.len(), 1);
     assert_eq!(a2.size, 6 * 4096);
-    assert!(!a2.source.is_none());
+    assert!(a2.source.is_some());
     assert!(a2.deallocation.is_some());
     assert_eq!(a2.usage_history.len(), 2);
     assert_eq!(a2.usage_history[0].address_space, 6 * 4096);
@@ -773,7 +773,7 @@ fn test_mmap_impl(use_set_vma_anon_name: bool) {
     assert_eq!(a3.regions[0].size, 7 * 4096); // Original.
     assert!(a3.regions[0].deallocation.is_some());
 
-    assert_eq!(a3.regions[1].size, 1 * 4096); // After it was cut down. (The end part of the original.)
+    assert_eq!(a3.regions[1].size, 4096); // After it was cut down. (The end part of the original.)
     assert!(a3.regions[1].deallocation.is_none());
 
     assert_ne!(a3.regions[0].timestamp, a3.regions[1].timestamp);
@@ -791,7 +791,7 @@ fn test_mmap_impl(use_set_vma_anon_name: bool) {
     assert_eq!(a4.regions[0].size, 7 * 4096); // Original.
     assert!(a4.regions[0].deallocation.is_some());
 
-    assert_eq!(a4.regions[1].size, 1 * 4096); // After it was cut down. (The start part of the original.)
+    assert_eq!(a4.regions[1].size, 4096); // After it was cut down. (The start part of the original.)
     assert!(a4.regions[1].deallocation.is_none());
 
     assert_ne!(a4.regions[0].timestamp, a4.regions[1].timestamp);
@@ -854,7 +854,7 @@ fn run_jemalloc_test(name: &str) {
 
     run_on_target(
         &cwd,
-        &format!("./{}", name),
+        format!("./{}", name),
         EMPTY_ARGS,
         &[
             ("LD_PRELOAD", preload_path().into_os_string()),
@@ -960,7 +960,7 @@ fn test_start_stop_generic(kind: &str) {
     compile_with_flags("start-stop.c", &["-o", &output, "-D", &define, "-fPIC"]);
     run_on_target(
         &cwd,
-        &format!("./{}", output),
+        format!("./{}", output),
         EMPTY_ARGS,
         &[
             ("LD_PRELOAD", preload_path().into_os_string()),
@@ -1257,7 +1257,7 @@ fn test_gather_generic(expected_allocations: usize, callback: impl FnOnce(Gather
     let analysis = analyze("gather", outputs.into_iter().next().unwrap());
     let mut iter = analysis.allocations_from_source("gather.c");
 
-    assert!(expected_allocations >= 1 && expected_allocations <= 3);
+    assert!((1..=3).contains(&expected_allocations));
     if expected_allocations >= 1 {
         let a0 = iter
             .next()
@@ -1814,8 +1814,7 @@ fn check_allocations_basic_program(name: &str, path: &Path) {
         a0.backtrace
             .iter()
             .rev()
-            .skip(1)
-            .next()
+            .nth(1)
             .unwrap()
             .line
             .unwrap()
@@ -1823,8 +1822,7 @@ fn check_allocations_basic_program(name: &str, path: &Path) {
         a1.backtrace
             .iter()
             .rev()
-            .skip(1)
-            .next()
+            .nth(1)
             .unwrap()
             .line
             .unwrap()
