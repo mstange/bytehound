@@ -2,7 +2,7 @@
 
 use std::str;
 
-use {compress, decompress};
+use crate::{compress, decompress};
 
 /// Test that the compressed string decompresses to the original string.
 fn inverse(s: &str) {
