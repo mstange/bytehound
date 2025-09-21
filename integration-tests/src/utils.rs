@@ -36,7 +36,7 @@ where
 
     let mut invocation: String = executable.to_string_lossy().into_owned();
     for arg in &args {
-        invocation.push_str(" ");
+        invocation.push(' ');
         invocation.push_str(&arg.to_string_lossy());
     }
 
@@ -102,7 +102,7 @@ fn print_stream<T: Read + Send + 'static>(
 
             let mut output = output.lock().unwrap();
             output.push_str(&line);
-            output.push_str("\n");
+            output.push('\n');
         }
     })
 }

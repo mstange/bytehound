@@ -117,8 +117,10 @@ fn compiler_cxx() -> String {
 
 #[derive(Deserialize)]
 struct ResponseMetadata {
+    #[allow(dead_code)]
     pub id: String,
     pub executable: String,
+    #[allow(dead_code)]
     pub architecture: String,
 }
 
@@ -177,6 +179,7 @@ pub struct Allocation {
 #[derive(Deserialize, Debug)]
 struct ResponseAllocations {
     pub allocations: Vec<Allocation>,
+    #[allow(dead_code)]
     pub total_count: u64,
 }
 
@@ -292,6 +295,7 @@ pub struct AllocationGroup {
 #[derive(Deserialize, Debug)]
 pub struct ResponseAllocationGroups {
     pub allocations: Vec<AllocationGroup>,
+    #[allow(dead_code)]
     pub total_count: u64,
 }
 
