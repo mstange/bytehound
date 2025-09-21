@@ -196,7 +196,7 @@ fn run(opt: Opt) -> Result<(), Box<dyn Error>> {
             let data_out = File::create(output)?;
             let data_out = io::BufWriter::new(data_out);
 
-            export_as_fxprof(&data, Some(0.000005), data_out, |_, _| true)?;
+            export_as_fxprof(&data, None /*Some(0.000005)*/, data_out, |_, _| true)?;
         }
         Opt::Gather { target } => {
             cli_core::cmd_gather::main(target.as_ref().map(|target| target.as_str()))?;
