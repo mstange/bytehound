@@ -44,10 +44,7 @@ impl<F: io::Read> Lz4Reader<F> {
         match kind {
             1 => {
                 let length = fp.read_u32::<LittleEndian>()? as usize;
-                self.compressed_buffer.reserve(length);
-                unsafe {
-                    self.compressed_buffer.set_len(length);
-                }
+                self.compressed_buffer.resize(length, 0);
 
                 fp.read_exact(&mut self.compressed_buffer[..])?;
                 lz4_compress::decompress_into(&self.compressed_buffer, &mut self.buffer).map_err(
@@ -195,18 +192,11 @@ impl<F: io::Write> io::Write for Lz4Writer<F> {
             if self.is_compressed {
                 return write_compressed(&mut fp, &mut self.compression_buffer, &slice);
             } else {
-                return write_uncompressed(&mut fp, &slice);
+                return write_uncompressed(&mut fp, slice);
             }
         }
 
-        let position = self.buffer.len();
-        let target = self.buffer.len() + slice.len();
-        self.buffer.reserve(slice.len());
-        unsafe {
-            self.buffer.set_len(target);
-        }
-
-        self.buffer[position..target].copy_from_slice(slice);
+        self.buffer.extend_from_slice(slice);
         if self.buffer.len() >= CHUNK_SIZE {
             self.flush()?;
         }
