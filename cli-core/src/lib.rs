@@ -10,8 +10,6 @@ mod frame;
 mod loader;
 mod reader;
 mod threaded_lz4_stream;
-mod tree;
-mod tree_printer;
 mod util;
 mod vecvec;
 
@@ -24,8 +22,6 @@ pub use crate::exporter_fxprof::{export_as_fxprof, export_as_fxprof_with_timesta
 pub use crate::frame::Frame;
 pub use crate::loader::Loader;
 pub use crate::reader::parse_events;
-pub use crate::tree::{Node, NodeId, Tree};
-pub use crate::util::table_to_string;
 pub use crate::vecvec::VecVec;
 
 pub use common::event;

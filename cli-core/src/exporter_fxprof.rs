@@ -175,7 +175,7 @@ impl<'a> FxprofExporter<'a> {
             .build_id()
             .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
 
-        let lib_handle = self.profile.add_lib(LibraryInfo {
+        self.profile.add_lib(LibraryInfo {
             name: name_str.to_string(),
             debug_name: name_str.to_string(),
             path: library_path.to_string(),
@@ -183,9 +183,7 @@ impl<'a> FxprofExporter<'a> {
             debug_id,
             code_id,
             arch: Some(self.data.architecture.clone()),
-        });
-
-        lib_handle
+        })
     }
 
     fn add_all_mappings_for_library(&mut self, library_path: &str, lib_handle: LibraryHandle) {
