@@ -5,7 +5,6 @@ extern crate bitflags;
 
 mod data;
 mod exporter_fxprof;
-mod frame;
 mod loader;
 mod reader;
 mod threaded_lz4_stream;
@@ -21,7 +20,6 @@ pub use crate::exporter_fxprof::{
     export_as_fxprof, export_as_fxprof_with_timestamp,
     export_as_fxprof_with_timestamp_and_debug_symbols,
 };
-pub use crate::frame::Frame;
 pub use crate::loader::Loader;
 pub use crate::reader::parse_events;
 pub use crate::vecvec::VecVec;

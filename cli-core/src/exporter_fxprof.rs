@@ -15,7 +15,7 @@ use rand::rngs::ThreadRng;
 use uuid::Uuid;
 
 use super::{
-    Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Frame, Operation,
+    Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Operation,
 };
 use crate::data::Deallocation;
 
@@ -351,22 +351,21 @@ impl<'a> FxprofExporter<'a> {
         parent_stack_handle
     }
 
-    fn resolve_frame_handle(&mut self, frame: &Frame) -> FrameHandle {
-        let address = frame.address();
-        if let Some(&handle) = self.frame_address_to_frame_handle.get(&address) {
+    fn resolve_frame_handle(&mut self, frame: CodePointer) -> FrameHandle {
+        if let Some(&handle) = self.frame_address_to_frame_handle.get(&frame) {
             return handle;
         }
 
         // No more per-frame library resolution - libraries are initialized upfront
         let frame_handle = self.profile.handle_for_frame_with_address(
             self.thread,
-            FrameAddress::InstructionPointer(address.raw()),
+            FrameAddress::InstructionPointer(frame.raw()),
             CategoryHandle::OTHER,
             FrameFlags::empty(),
         );
 
         self.frame_address_to_frame_handle
-            .insert(address, frame_handle);
+            .insert(frame, frame_handle);
 
         frame_handle
     }

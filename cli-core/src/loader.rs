@@ -28,7 +28,6 @@ use crate::data::{
     MapRegionDeallocation, MapRegionDeallocationSource, MapSource, MapUsage, OperationId,
     RegionFlags, StringId, StringInterner, ThreadId, Timestamp, UsageDelta,
 };
-use crate::frame::Frame;
 use crate::reader::parse_events;
 
 #[derive(Clone, PartialEq, Eq, Default, Debug, Hash)]
@@ -61,8 +60,8 @@ pub struct Loader {
     allocation_range_map: RangeMap<AllocationId>,
     allocation_range_map_dirty: bool,
     allocations_by_backtrace: HashMap<BacktraceId, Vec<AllocationId>>,
-    frames: Vec<Frame>,
-    frame_to_id: HashMap<Frame, FrameId>,
+    frames: Vec<CodePointer>,
+    frame_to_id: HashMap<CodePointer, FrameId>,
     frames_by_address: HashMap<u64, Range<usize>>,
     shared_ptr_backtraces: HashSet<BacktraceId>,
     shared_ptr_allocations: HashMap<DataPointer, AllocationId>,
@@ -688,12 +687,12 @@ impl Loader {
             } else {
                 let offset = backtrace_storage.len();
                 // For Firefox Profiler export, we only need raw addresses - no symbolication
-                let frame = Frame::new_unknown(CodePointer::new(address));
+                let frame = CodePointer::new(address);
                 let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
                     (frame_id, false)
                 } else {
                     let frame_id = frames.len();
-                    frame_to_id.insert(frame.clone(), frame_id);
+                    frame_to_id.insert(frame, frame_id);
                     frames.push(frame);
                     (frame_id, true)
                 };
@@ -1225,7 +1224,7 @@ impl Loader {
             }
             Event::DecodedFrame { address, .. } => {
                 // For Firefox Profiler export, we only need the raw address
-                let frame = Frame::new_unknown(CodePointer::new(address));
+                let frame = CodePointer::new(address);
                 self.frames.push(frame);
             }
             Event::DecodedBacktrace { frames } => {

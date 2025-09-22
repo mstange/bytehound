@@ -9,7 +9,6 @@ use fast_range_map::RangeMap;
 use nwind::proc_maps::Region;
 use nwind::BinaryData;
 
-use crate::frame::Frame;
 
 pub use common::event::DataId;
 pub use common::event::RegionFlags;
@@ -124,7 +123,7 @@ pub struct Data {
     pub(crate) interner: StringInterner,
     pub(crate) operations: Vec<OperationId>,
     pub(crate) allocations: Vec<Allocation>,
-    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames: Vec<CodePointer>,
     pub(crate) backtraces: Vec<BacktraceStorageRef>,
     pub(crate) backtraces_storage: Vec<FrameId>,
     // Library information for accurate Firefox Profiler export
@@ -677,8 +676,8 @@ impl Data {
         &self.backtraces_storage[(offset as usize)..(offset + length) as usize]
     }
 
-    pub fn get_frame(&self, id: FrameId) -> &Frame {
-        &self.frames[id]
+    pub fn get_frame(&self, id: FrameId) -> CodePointer {
+        self.frames[id]
     }
 
     pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
@@ -688,11 +687,11 @@ impl Data {
     pub fn get_backtrace(
         &self,
         id: BacktraceId,
-    ) -> impl SliceLikeIterator<Item = (FrameId, &Frame)> {
+    ) -> impl SliceLikeIterator<Item = (FrameId, CodePointer)> + use<'_> {
         self.get_frame_ids(id)
             .iter()
             .rev()
-            .map(move |&frame_id| (frame_id, &self.frames[frame_id]))
+            .map(move |&frame_id| (frame_id, self.frames[frame_id]))
     }
 
     pub fn all_backtraces(
@@ -700,9 +699,9 @@ impl Data {
     ) -> impl SliceLikeIterator<
         Item = (
             BacktraceId,
-            impl SliceLikeIterator<Item = (FrameId, &Frame)>,
+            impl SliceLikeIterator<Item = (FrameId, CodePointer)> + use<'_>,
         ),
-    > {
+    > + use<'_> {
         (0..self.backtraces.len()).map(move |id| {
             let id = BacktraceId::new(id as _);
             (id, self.get_backtrace(id))
@@ -712,13 +711,13 @@ impl Data {
     pub fn get_non_inline_backtrace(
         &self,
         id: BacktraceId,
-    ) -> impl FusedIterator<Item = (FrameId, &Frame)> + DoubleEndedIterator {
+    ) -> impl FusedIterator<Item = (FrameId, CodePointer)> + DoubleEndedIterator + use<'_> {
         let mut last_address = None;
         self.get_backtrace(id).filter_map(move |(frame_id, frame)| {
             let ok = last_address
-                .map(|last_address| last_address != frame.address())
+                .map(|last_address| last_address != frame)
                 .unwrap_or(true);
-            last_address = Some(frame.address());
+            last_address = Some(frame);
 
             if ok {
                 Some((frame_id, frame))
