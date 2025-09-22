@@ -154,7 +154,7 @@ impl<'a> FxprofExporter<'a> {
     }
 
     fn emit_memory_counter_sample(&mut self, timestamp_us: u64) {
-        let delta = (self.cur_total_memory - self.total_memory_at_last_counter_sample) as i64;
+        let delta = self.cur_total_memory.wrapping_sub(self.total_memory_at_last_counter_sample) as i64;
         self.profile.add_counter_sample(
             self.memory_counter,
             Timestamp::from_nanos_since_reference(timestamp_us * 1000),
@@ -341,7 +341,6 @@ impl<'a> FxprofExporter<'a> {
         index
     }
 
-    #[allow(dead_code)]
     fn finish(&mut self) {
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
     }
@@ -415,6 +414,7 @@ pub fn export_as_fxprof<T: io::Write, F: FnMut(AllocationId, &Allocation) -> boo
         }
     }
 
+    exporter.finish();
     let _ = exporter.write_profile(data_out);
 
     Ok(())

@@ -42,3 +42,4 @@ rev = "911723c"
 
 [dev-dependencies]
 quickcheck = "0.9"
+insta = { version = "1.0", features = ["json"] }

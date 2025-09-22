@@ -8,3 +8,6 @@ webui/node_modules
 replay/replay
 replay/generated.inc
 /samples
+.DS_Store
+**/snapshots/*.snap
+**/snapshots/*.snap.new
