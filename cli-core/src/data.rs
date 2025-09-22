@@ -5,9 +5,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ahash::AHashMap as HashMap;
-use nwind::BinaryData;
-use nwind::proc_maps::Region;
 use fast_range_map::RangeMap;
+use nwind::proc_maps::Region;
+use nwind::BinaryData;
 
 use crate::frame::Frame;
 
@@ -188,7 +188,6 @@ impl BacktraceId {
 
 pub type BacktraceStorageRef = (u32, u32);
 
-
 bitflags! {
     pub struct AllocationFlags: u8 {
         const IS_PREV_IN_USE    = 1 << 0;
@@ -199,7 +198,6 @@ bitflags! {
         const IS_CALLOC         = 1 << 7;
     }
 }
-
 
 #[derive(Debug)]
 pub struct Allocation {
@@ -600,7 +598,6 @@ impl Data {
             .map(|(index, allocation)| (AllocationId::new(index as _), allocation))
     }
 
-
     pub fn operation_ids(&self) -> &[OperationId] {
         &self.operations
     }
@@ -633,7 +630,6 @@ impl Data {
             }
         })
     }
-
 
     #[inline]
     pub fn initial_timestamp(&self) -> Timestamp {
@@ -685,13 +681,9 @@ impl Data {
         &self.frames[id]
     }
 
-
     pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
         &self.allocations[id.raw() as usize]
     }
-
-
-
 
     pub fn get_backtrace(
         &self,
@@ -702,7 +694,6 @@ impl Data {
             .rev()
             .map(move |&frame_id| (frame_id, &self.frames[frame_id]))
     }
-
 
     pub fn all_backtraces(
         &self,
@@ -736,8 +727,4 @@ impl Data {
             }
         })
     }
-
-
-
 }
-

@@ -31,9 +31,7 @@ impl<K, T> VecVec<K, T> {
     }
 
     #[inline]
-    pub fn iter(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (&K, &[T])> + FusedIterator {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&K, &[T])> + FusedIterator {
         self.index.iter().map(move |&(ref key, offset, length)| {
             (
                 key,
@@ -110,7 +108,6 @@ impl<K, T> VecVec<K, T> {
         self.index.reverse();
     }
 }
-
 
 #[test]
 fn test_vecvec() {

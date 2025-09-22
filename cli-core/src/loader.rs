@@ -23,11 +23,10 @@ use common::event::{
 use fast_range_map::RangeMap;
 
 use crate::data::{
-    Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef,
-    CodePointer, Data, DataId, DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, Map,
-    MapId, MapRegion, MapRegionDeallocation, MapRegionDeallocationSource,
-    MapSource, MapUsage, OperationId, RegionFlags, StringId, StringInterner, ThreadId, Timestamp,
-    UsageDelta,
+    Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef, CodePointer, Data,
+    DataId, DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, Map, MapId, MapRegion,
+    MapRegionDeallocation, MapRegionDeallocationSource, MapSource, MapUsage, OperationId,
+    RegionFlags, StringId, StringInterner, ThreadId, Timestamp, UsageDelta,
 };
 use crate::frame::Frame;
 use crate::reader::parse_events;
@@ -635,11 +634,8 @@ impl Loader {
 
             let basename = get_basename(&region.name);
             let debug_binary_data = if let Some(binary_data) = binaries.get(&region.name).cloned() {
-                let debug_binary_data = debug_info_index.get(
-                    basename,
-                    binary_data.debuglink(),
-                    binary_data.build_id(),
-                );
+                let debug_binary_data =
+                    debug_info_index.get(basename, binary_data.debuglink(), binary_data.build_id());
                 handle.set_binary(binary_data);
                 debug_binary_data
             } else {
@@ -693,9 +689,7 @@ impl Loader {
             }
         }
 
-        self.allocations_by_backtrace
-            .entry(id)
-            .or_default();
+        self.allocations_by_backtrace.entry(id).or_default();
 
         assert_eq!(self.group_stats.len(), id.raw() as usize);
         self.group_stats.push(Default::default());
@@ -809,9 +803,7 @@ impl Loader {
             FramesInvalidated::All => {
                 let mut addresses = Vec::new();
                 mem::swap(
-                    previous_backtrace_on_thread
-                        .entry(thread)
-                        .or_default(),
+                    previous_backtrace_on_thread.entry(thread).or_default(),
                     &mut addresses,
                 );
 
@@ -820,9 +812,7 @@ impl Loader {
                 addresses
             }
             FramesInvalidated::Some(frames_invalidated) => {
-                let old_addresses = previous_backtrace_on_thread
-                    .entry(thread)
-                    .or_default();
+                let old_addresses = previous_backtrace_on_thread.entry(thread).or_default();
                 let new_iter = partial_addresses;
                 let old_iter = old_addresses
                     .iter()

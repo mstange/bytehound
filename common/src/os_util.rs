@@ -2,7 +2,6 @@ use std::mem;
 use std::net::IpAddr;
 use std::ptr;
 
-
 #[cfg(unix)]
 pub fn get_local_ips() -> Vec<IpAddr> {
     let mut output = Vec::new();

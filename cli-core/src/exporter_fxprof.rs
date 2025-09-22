@@ -163,7 +163,11 @@ impl<'a> FxprofExporter<'a> {
         }
     }
 
-    fn create_library_from_binary_data(&mut self, library_path: &str, binary_data: &BinaryData) -> LibraryHandle {
+    fn create_library_from_binary_data(
+        &mut self,
+        library_path: &str,
+        binary_data: &BinaryData,
+    ) -> LibraryHandle {
         let name_str = get_basename(library_path);
 
         let debug_id = binary_data
@@ -341,7 +345,6 @@ impl<'a> FxprofExporter<'a> {
 
         frame_handle
     }
-
 
     fn finish(&mut self) {
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
