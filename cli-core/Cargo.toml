@@ -9,23 +9,23 @@ smallvec = "1"
 byteorder = "1"
 ctrlc = "3"
 goblin = "0.0.24"
-string-interner = { version = "0.7", default-features = false }
+# Removed string-interner - not used after slimmed export cleanup
 cpp_demangle = "0.2"
 chrono = "0.4"
 libc = "0.2"
 log = "0.4"
-lru = "0.6"
+# Removed lru - caching removed in slimmed export
 bitflags = "1"
-inferno = { version = "0.9", default-features = false }
+# Removed inferno - flamegraph generation removed in slimmed export
 lazy_static = "1"
 ahash = "0.7"
 parking_lot = "0.12"
 crossbeam-channel = "0.5"
 rayon = "1"
-regex = "1"
-rhai = { version = "1", features = ["unchecked"] }
-plotters = { version = "0.3", default-features = false, features = ["svg_backend", "all_series"] }
-colorgrad = "0.4"
+# Removed regex - pattern matching removed in slimmed export
+# Removed rhai - scripting functionality removed in slimmed export
+# Removed plotters - plotting functionality removed in slimmed export
+# Removed colorgrad - color gradients removed in slimmed export
 serde_json = "1"
 derive_more = "0.99"
 fxprof-processed-profile = { git = "https://github.com/mstange/samply", rev = "a603f90a45d63f543882a79950ba094a834648d5" }
