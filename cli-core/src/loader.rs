@@ -87,16 +87,6 @@ pub struct Loader {
     freshly_mmaped: HashSet<MapId>,
 }
 
-fn address_to_frame<F: FnMut(Frame)>(
-    _address_space: &dyn IAddressSpace,
-    _interner: &mut StringInterner,
-    address: u64,
-    mut callback: F,
-) {
-    // For Firefox Profiler export, we only need raw addresses - no symbolication
-    let frame = Frame::new_unknown(CodePointer::new(address));
-    callback(frame);
-}
 
 trait PointerSize: Into<u64> {
     fn read<E: ByteOrder>(slice: &[u8]) -> Self;
@@ -681,7 +671,6 @@ impl Loader {
         let backtrace_storage = &mut self.backtraces_storage;
         let frames = &mut self.frames;
         let frame_to_id = &mut self.frame_to_id;
-        let interner = self.interner.get_mut();
 
         for (index, &address) in addresses.iter().enumerate() {
             let is_bytehound_tail = index == 0
@@ -698,19 +687,19 @@ impl Loader {
                 }
             } else {
                 let offset = backtrace_storage.len();
-                address_to_frame(&*self.address_space, interner, address, |frame| {
-                    let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
-                        (frame_id, false)
-                    } else {
-                        let frame_id = frames.len();
-                        frame_to_id.insert(frame.clone(), frame_id);
-                        frames.push(frame);
-                        (frame_id, true)
-                    };
+                // For Firefox Profiler export, we only need raw addresses - no symbolication
+                let frame = Frame::new_unknown(CodePointer::new(address));
+                let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
+                    (frame_id, false)
+                } else {
+                    let frame_id = frames.len();
+                    frame_to_id.insert(frame.clone(), frame_id);
+                    frames.push(frame);
+                    (frame_id, true)
+                };
 
-                    callback(frame_id, is_new);
-                    backtrace_storage.push(frame_id);
-                });
+                callback(frame_id, is_new);
+                backtrace_storage.push(frame_id);
 
                 if is_bytehound_tail && backtrace_storage.len() > offset {
                     backtrace_storage.drain(offset..backtrace_storage.len() - 1);
@@ -1234,28 +1223,9 @@ impl Loader {
                 let target_id = self.interner.get_mut().get_or_intern(string);
                 self.string_id_map.insert(id, target_id);
             }
-            Event::DecodedFrame {
-                address,
-                library,
-                raw_function,
-                function,
-                source,
-                line,
-                column,
-                is_inline,
-            } => {
+            Event::DecodedFrame { address, .. } => {
                 // For Firefox Profiler export, we only need the raw address
                 let frame = Frame::new_unknown(CodePointer::new(address));
-                // Ignore all symbolication data: library, raw_function, function, source, line, column, is_inline
-                let _ = (
-                    library,
-                    raw_function,
-                    function,
-                    source,
-                    line,
-                    column,
-                    is_inline,
-                );
                 self.frames.push(frame);
             }
             Event::DecodedBacktrace { frames } => {
