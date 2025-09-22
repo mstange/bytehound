@@ -147,7 +147,6 @@ pub struct Data {
     pub(crate) group_stats: Vec<GroupStatistics>,
     pub(crate) chains: HashMap<AllocationId, AllocationChain>,
     pub(crate) maps: Vec<Map>,
-    pub(crate) map_ids: Vec<MapId>,
     // Library information for accurate Firefox Profiler export
     pub(crate) binaries: HashMap<String, Arc<BinaryData>>,
     pub(crate) address_space_maps: RangeMap<Region>,

@@ -547,10 +547,6 @@ impl Loader {
             .push(reallocation_id);
     }
 
-    pub(crate) fn interner(&mut self) -> &mut StringInterner {
-        self.interner.get_mut()
-    }
-
     pub(crate) fn lookup_backtrace(&mut self, backtrace: u64) -> Option<BacktraceId> {
         let backtrace_id = self.backtrace_remappings.get(&backtrace).cloned()?;
         self.allocations_by_backtrace
@@ -899,10 +895,6 @@ impl Loader {
                 unreachable!();
             }
         }
-    }
-
-    pub(crate) fn get_frame(&self, id: FrameId) -> &Frame {
-        &self.frames[id]
     }
 
     pub fn process(&mut self, event: Event) {
@@ -1854,7 +1846,6 @@ impl Loader {
             maximum_backtrace_depth: self.maximum_backtrace_depth,
             group_stats: self.group_stats,
             chains,
-            map_ids: (0..self.maps.len()).map(|id| MapId(id as u64)).collect(),
             maps: self.maps,
             // Pass library information for accurate Firefox Profiler export
             binaries: self.binaries,

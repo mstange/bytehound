@@ -1,32 +1,6 @@
 use std::cmp::max;
 use std::fmt;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-
-#[derive(Clone)]
-pub struct Sigint {
-    flag: Arc<AtomicBool>,
-}
-
-impl Sigint {
-    pub fn was_sent(&self) -> bool {
-        self.flag.load(Ordering::Relaxed)
-    }
-}
-
-pub fn on_ctrlc() -> Sigint {
-    let aborted = Arc::new(AtomicBool::new(false));
-    {
-        let aborted = aborted.clone();
-        ctrlc::set_handler(move || {
-            aborted.store(true, Ordering::Relaxed);
-        })
-        .expect("error setting Ctrl-C handler");
-    }
-
-    Sigint { flag: aborted }
-}
 
 pub struct ReadableDuration(pub u64);
 

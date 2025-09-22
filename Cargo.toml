@@ -1,5 +1,5 @@
 [workspace]
-members = ["cli-core", "cli", "gather", "integration-tests", "fast_range_map"]
+members = ["cli-core", "cli", "integration-tests", "fast_range_map"]
 resolver = "2"
 
 [profile.dev]

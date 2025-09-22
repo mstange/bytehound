@@ -159,16 +159,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bytehound-gather"
-version = "0.11.0"
-dependencies = [
- "chrono",
- "clap",
- "cli-core",
- "log",
-]
-
-[[package]]
 name = "bytemuck"
 version = "1.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
