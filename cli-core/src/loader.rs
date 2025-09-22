@@ -118,7 +118,7 @@ fn address_to_frame<F: FnMut(Frame)>(
     address_space.decode_symbol_while(address, &mut |frame| {
         let mut output = Frame::new_unknown(CodePointer::new(address));
         if let Some(str) = frame.library.take() {
-            output.set_library(interner.get_or_intern(get_basename(&str)));
+            output.set_library(interner.get_or_intern(str));
         }
         if let Some(str) = frame.demangled_name.take() {
             let str = clean_symbol(str);

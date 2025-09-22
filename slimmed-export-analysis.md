@@ -14,7 +14,7 @@ The current `export_fxprof_command` in `cli-core/src/lib.rs` follows this flow:
 3. **Export**: `export_as_fxprof_with_timestamp(&data, ...)` → writes Firefox Profiler JSON
 
 ### Test Target
-- `cargo test -p cli-core test_export_fxprof_command` must continue to pass
+- `cargo test --release -p cli-core test_export_fxprof_command` must continue to pass
 - Test uses `../samples/sample-sep15.dat` as input
 
 ## Required Files for Minimal Implementation
@@ -239,24 +239,7 @@ The changes should be implemented in **two separate phases** to minimize risk an
 ### Phase A: Format Change (Raw Addresses + Accurate Libraries)
 **Goal**: Improve output quality while keeping current architecture
 **Benefits**: Better symbolication, validate approach, easier to test/debug
-
-1. **Modify `exporter_fxprof.rs`**:
-   - Change `resolve_frame_handle()` to use raw addresses only
-   - Remove symbol resolution logic (`address_to_frame` calls)
-   - Keep current `Data` → `FxprofExporter` interface unchanged
-
-2. **Enhance Library Information**:
-   - Modify `Data` structure to include library mapping info from `Loader`
-   - Pass `binaries` and `address_space_maps` from Loader to Data
-   - Update `resolve_library_symbol()` to create accurate `LibraryInfo`
-
-3. **Update Tests**:
-   - Regenerate test snapshots with raw addresses
-   - Verify Firefox Profiler can still symbolicate properly
-
-**Dependencies**: None - works with current `Data` structure
-**Risk**: Low - isolated to exporter logic
-**Testing**: Easy - existing test validates output format
+**Status**: Completed
 
 ### Phase B: Architecture Combination (Integrated Loader/Exporter)
 **Goal**: Eliminate intermediate `Data` structure for memory efficiency

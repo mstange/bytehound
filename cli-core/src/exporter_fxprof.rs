@@ -6,9 +6,9 @@ use std::time::SystemTime;
 use fast_bernoulli::FastBernoulli;
 use fxprof_processed_profile::debugid::DebugId;
 use fxprof_processed_profile::{
-    CategoryHandle, CounterHandle, FrameAddress, FrameFlags, FrameHandle, FrameSymbolInfo,
-    LibraryHandle, LibraryInfo, NativeSymbolHandle, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval,
-    SourceLocation, StackHandle, Symbol, ThreadHandle, Timestamp,
+    CategoryHandle, CounterHandle, FrameAddress, FrameFlags, FrameHandle, LibraryHandle,
+    LibraryInfo, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval, StackHandle,
+    ThreadHandle, Timestamp,
 };
 use rand::rngs::ThreadRng;
 use uuid::Uuid;
@@ -27,8 +27,7 @@ pub struct FxprofExporter<'a> {
     placeholder_dealloc_stack: StackHandle,
     backtrace_to_stack_handle: HashMap<BacktraceId, StackHandle>,
     frame_address_to_frame_handle: HashMap<(CodePointer, usize), FrameHandle>,
-    lib_symbol_for_module_string: HashMap<Option<StringId>, NativeSymbolHandle>,
-    lib_name_to_lib_handle: HashMap<String, LibraryHandle>,
+    lib_name_to_lib_handle: HashMap<Option<StringId>, LibraryHandle>,
 
     memory_counter: CounterHandle,
     alloc_count_since_last_counter_sample: u32,
@@ -140,7 +139,6 @@ impl<'a> FxprofExporter<'a> {
             root_stack,
             backtrace_to_stack_handle: HashMap::new(),
             frame_address_to_frame_handle: HashMap::new(),
-            lib_symbol_for_module_string: HashMap::new(),
             lib_name_to_lib_handle: HashMap::new(),
 
             memory_counter,
@@ -276,24 +274,11 @@ impl<'a> FxprofExporter<'a> {
             return handle;
         }
 
-        let native_symbol = self.resolve_library_symbol(frame.library());
+        let _lib_handle = self.resolve_library(frame.library());
 
-        // Use raw addresses only - no symbol resolution
-        // Firefox Profiler will handle symbolication with proper library info
-        let frame_symbol_info = FrameSymbolInfo {
-            name: None, // No function name resolution
-            native_symbol,
-            source_location: SourceLocation {
-                file_path: None, // No source file resolution
-                line: None,      // No line number resolution
-                col: None,
-            },
-        };
-        let frame = self.profile.handle_for_frame_with_address_and_symbol(
+        let frame = self.profile.handle_for_frame_with_address(
             self.thread,
             FrameAddress::InstructionPointer(address.raw()),
-            frame_symbol_info,
-            inline_depth as u16,
             CategoryHandle::OTHER,
             FrameFlags::empty(),
         );
@@ -304,87 +289,60 @@ impl<'a> FxprofExporter<'a> {
         frame
     }
 
-    fn resolve_library_symbol(
-        &mut self,
-        library_name_string_id: Option<StringId>,
-    ) -> NativeSymbolHandle {
+    fn resolve_library(&mut self, library_path_string_id: Option<StringId>) -> LibraryHandle {
         // First, check if we already have this symbol
-        if let Some(&handle) = self.lib_symbol_for_module_string.get(&library_name_string_id) {
+        if let Some(&handle) = self.lib_name_to_lib_handle.get(&library_path_string_id) {
             return handle;
         }
 
         // We need to create it - get the name without borrowing self
-        let name_str = match library_name_string_id {
+        let path_str = match library_path_string_id {
             Some(string_id) => self.data.interner().resolve(string_id).unwrap(),
             None => "<unknown>",
         };
+        let name_str = get_basename(path_str);
 
         // Try to find real library information from loader data
-        // First try exact match, then try basename match
-        let binary_data = self.data.binaries.get(name_str)
-            .or_else(|| {
-                // Try to find by basename matching
-                self.data.binaries.iter()
-                    .find(|(path, _)| {
-                        if let Some(basename) = std::path::Path::new(path).file_name() {
-                            basename.to_string_lossy() == name_str
-                        } else {
-                            false
-                        }
-                    })
-                    .map(|(_, binary_data)| binary_data)
-            });
+        let binary_data = self.data.binaries.get(path_str);
 
-        let (debug_id, code_id, arch, debug_path) =
-            if let Some(binary_data) = binary_data {
-                // Found real binary data - extract accurate information
-                let debug_id = binary_data
-                    .build_id()
-                    .map(|build_id| DebugId::from_identifier(build_id, true))
-                    .unwrap_or_else(DebugId::nil);
+        let (debug_id, code_id, arch) = if let Some(binary_data) = binary_data {
+            // Found real binary data - extract accurate information
+            let debug_id = binary_data
+                .build_id()
+                .map(|build_id| DebugId::from_identifier(build_id, true))
+                .unwrap_or_else(DebugId::nil);
 
-                let code_id = binary_data
-                    .build_id()
-                    .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
+            let code_id = binary_data
+                .build_id()
+                .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
 
-                // Get architecture from the binary data if available
-                let arch = Some(self.data.architecture.clone());
+            // Get architecture from the binary data if available
+            let arch = Some(self.data.architecture.clone());
 
-                // Use the binary name as debug path
-                let debug_path = name_str.to_string();
-
-                (debug_id, code_id, arch, debug_path)
-            } else {
-                // Fallback to placeholder values
-                (DebugId::nil(), None, None, name_str.to_string())
-            };
+            (debug_id, code_id, arch)
+        } else {
+            // Fallback to placeholder values
+            (DebugId::nil(), None, None)
+        };
 
         let lib = self.profile.add_lib(LibraryInfo {
             name: name_str.to_string(),
             debug_name: name_str.to_string(),
-            path: name_str.to_string(),
-            debug_path,
+            path: path_str.to_string(),
+            debug_path: path_str.to_string(),
             debug_id,
             code_id,
             arch,
         });
 
         // Store lib handle for mapping addition
-        self.lib_name_to_lib_handle.insert(name_str.to_string(), lib);
+        self.lib_name_to_lib_handle
+            .insert(library_path_string_id, lib);
 
         // Add library mappings immediately (now that self is not borrowed)
-        self.add_library_mappings(name_str, lib);
+        self.add_library_mappings(path_str, lib);
 
-        let sym = Symbol {
-            address: 0,
-            size: None,
-            name: String::from("<symbol>"),
-        };
-        let handle = self.profile.handle_for_native_symbol(self.thread, lib, &sym);
-
-        // Store the handle for future lookups
-        self.lib_symbol_for_module_string.insert(library_name_string_id, handle);
-        handle
+        lib
     }
 
     fn add_library_mappings(&mut self, library_name: &str, lib_handle: LibraryHandle) {
@@ -558,4 +516,18 @@ impl DebugIdExt for DebugId {
         }
         DebugId::from_identifier(&hash, little_endian)
     }
+}
+
+fn get_basename(path: &str) -> &str {
+    if path.is_empty() {
+        return path;
+    }
+
+    let path = if path.as_bytes().last().cloned().unwrap() == b'/' {
+        &path[0..path.len() - 1]
+    } else {
+        path
+    };
+
+    &path[path.rfind("/").map(|index| index + 1).unwrap_or(0)..]
 }
