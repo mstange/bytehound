@@ -16,7 +16,6 @@ use crate::frame::Frame;
 use crate::tree::Tree;
 use crate::tree_printer::dump_tree;
 use crate::util::{table_to_string, ReadableSize};
-use crate::vecvec::DenseVecVec;
 
 pub use common::event::DataId;
 pub use common::event::RegionFlags;
@@ -131,22 +130,9 @@ pub struct Data {
     pub(crate) interner: StringInterner,
     pub(crate) operations: Vec<OperationId>,
     pub(crate) allocations: Vec<Allocation>,
-    pub(crate) sorted_by_timestamp: Vec<AllocationId>,
-    pub(crate) sorted_by_address: Vec<AllocationId>,
-    pub(crate) sorted_by_size: Vec<AllocationId>,
     pub(crate) frames: Vec<Frame>,
     pub(crate) backtraces: Vec<BacktraceStorageRef>,
     pub(crate) backtraces_storage: Vec<FrameId>,
-    pub(crate) allocations_by_backtrace: DenseVecVec<AllocationId>,
-    pub(crate) total_allocated: u64,
-    pub(crate) total_allocated_count: u64,
-    pub(crate) total_freed: u64,
-    pub(crate) total_freed_count: u64,
-    pub(crate) mallopts: Vec<Mallopt>,
-    pub(crate) maximum_backtrace_depth: u32,
-    pub(crate) group_stats: Vec<GroupStatistics>,
-    pub(crate) chains: HashMap<AllocationId, AllocationChain>,
-    pub(crate) maps: Vec<Map>,
     // Library information for accurate Firefox Profiler export
     pub(crate) binaries: HashMap<String, Arc<BinaryData>>,
     pub(crate) address_space_maps: RangeMap<Region>,
@@ -761,26 +747,6 @@ impl Data {
         &array[range]
     }
 
-    #[inline]
-    pub fn alloc_sorted_by_timestamp(
-        &self,
-        min: Option<Timestamp>,
-        max: Option<Timestamp>,
-    ) -> &[AllocationId] {
-        self.sorted_by(&self.sorted_by_timestamp, min, max, |alloc| {
-            &alloc.timestamp
-        })
-    }
-
-    #[inline]
-    pub fn alloc_sorted_by_size(&self, min: Option<u64>, max: Option<u64>) -> &[AllocationId] {
-        self.sorted_by(&self.sorted_by_size, min, max, |alloc| &alloc.size)
-    }
-
-    #[inline]
-    pub fn alloc_sorted_by_address(&self, min: Option<u64>, max: Option<u64>) -> &[AllocationId] {
-        self.sorted_by(&self.sorted_by_address, min, max, |alloc| &alloc.pointer)
-    }
 
     #[inline]
     pub fn allocations_with_id(&self) -> impl Iterator<Item = (AllocationId, &Allocation)> {
@@ -790,9 +756,6 @@ impl Data {
             .map(|(index, allocation)| (AllocationId::new(index as _), allocation))
     }
 
-    pub fn maps(&self) -> &[Map] {
-        &self.maps
-    }
 
     pub fn operation_ids(&self) -> &[OperationId] {
         &self.operations
@@ -827,21 +790,6 @@ impl Data {
         })
     }
 
-    pub fn total_allocated(&self) -> u64 {
-        self.total_allocated
-    }
-
-    pub fn total_allocated_count(&self) -> u64 {
-        self.total_allocated_count
-    }
-
-    pub fn total_freed(&self) -> u64 {
-        self.total_freed
-    }
-
-    pub fn total_freed_count(&self) -> u64 {
-        self.total_freed_count
-    }
 
     #[inline]
     pub fn initial_timestamp(&self) -> Timestamp {
@@ -884,11 +832,6 @@ impl Data {
     }
 
     #[inline]
-    pub fn maximum_backtrace_depth(&self) -> u32 {
-        self.maximum_backtrace_depth
-    }
-
-    #[inline]
     pub fn get_frame_ids(&self, id: BacktraceId) -> &[FrameId] {
         let (offset, length) = self.backtraces[id.0 as usize];
         &self.backtraces_storage[(offset as usize)..(offset + length) as usize]
@@ -898,53 +841,13 @@ impl Data {
         &self.frames[id]
     }
 
-    pub fn get_chain_by_first_allocation(&self, id: AllocationId) -> Option<&AllocationChain> {
-        self.chains.get(&id)
-    }
-
-    pub fn get_chain_by_any_allocation(&self, id: AllocationId) -> AllocationChain {
-        let alloc = self.get_allocation(id);
-        if let Some(initial) = alloc.first_allocation_in_chain {
-            self.chains.get(&initial).unwrap().clone()
-        } else {
-            AllocationChain {
-                first: id,
-                last: id,
-                length: 1,
-            }
-        }
-    }
 
     pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
         &self.allocations[id.raw() as usize]
     }
 
-    pub fn get_allocations_by_backtrace(
-        &self,
-        id: BacktraceId,
-    ) -> impl SliceLikeIterator<Item = (AllocationId, &Allocation)> {
-        self.allocations_by_backtrace
-            .get(id.raw() as _)
-            .iter()
-            .map(move |&allocation_id| {
-                (
-                    allocation_id,
-                    &self.allocations[allocation_id.raw() as usize],
-                )
-            })
-    }
 
-    pub fn get_allocation_ids_by_backtrace(&self, id: BacktraceId) -> &[AllocationId] {
-        self.allocations_by_backtrace.get(id.raw() as _)
-    }
 
-    pub fn get_map(&self, id: MapId) -> &Map {
-        &self.maps[id.raw() as usize]
-    }
-
-    pub fn contains_map(&self, id: MapId) -> bool {
-        (id.0 as usize) < self.maps.len()
-    }
 
     pub fn get_backtrace(
         &self,
@@ -956,9 +859,6 @@ impl Data {
             .map(move |&frame_id| (frame_id, &self.frames[frame_id]))
     }
 
-    pub fn get_group_statistics(&self, id: BacktraceId) -> &GroupStatistics {
-        &self.group_stats[id.raw() as usize]
-    }
 
     pub fn all_backtraces(
         &self,
@@ -1068,9 +968,6 @@ impl Data {
         })
     }
 
-    pub fn mallopts(&self) -> &[Mallopt] {
-        &self.mallopts
-    }
 
     pub fn get_dynamic_constants(&self) -> BTreeMap<String, BTreeMap<u32, CountAndSize>> {
         self.collate_allocations(|frame| {

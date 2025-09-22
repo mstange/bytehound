@@ -23,15 +23,14 @@ use common::event::{
 use fast_range_map::RangeMap;
 
 use crate::data::{
-    Allocation, AllocationChain, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef,
+    Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef,
     CodePointer, Data, DataId, DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, Map,
-    MapDeallocation, MapId, MapRegion, MapRegionDeallocation, MapRegionDeallocationSource,
+    MapId, MapRegion, MapRegionDeallocation, MapRegionDeallocationSource,
     MapSource, MapUsage, OperationId, RegionFlags, StringId, StringInterner, ThreadId, Timestamp,
     UsageDelta,
 };
 use crate::frame::Frame;
 use crate::reader::parse_events;
-use crate::vecvec::DenseVecVec;
 
 #[derive(Clone, PartialEq, Eq, Default, Debug, Hash)]
 #[allow(dead_code)]
@@ -1595,231 +1594,25 @@ impl Loader {
     }
 
     pub fn finalize(mut self) -> Data {
-        std::mem::take(&mut self.last_usage_for_region);
-
-        let mut chains = HashMap::new();
-        for index in 0..self.allocations.len() {
-            let mut allocation = &self.allocations[index];
-            if allocation.reallocation.is_some() || allocation.reallocated_from.is_none() {
-                continue;
-            }
-
-            let last_allocation_id = AllocationId::new(index as _);
-            let mut first_allocation_id = last_allocation_id;
-            let mut chain_length = 1;
-            while let Some(previous_id) = allocation.reallocated_from {
-                first_allocation_id = previous_id;
-                allocation = &self.allocations[previous_id.raw() as usize];
-                chain_length += 1;
-            }
-
-            chains.insert(
-                first_allocation_id,
-                AllocationChain {
-                    first: first_allocation_id,
-                    last: last_allocation_id,
-                    length: chain_length,
-                },
-            );
-
-            let mut current = first_allocation_id;
-            for position in 0.. {
-                let alloc = &mut self.allocations[current.raw() as usize];
-                alloc.first_allocation_in_chain = Some(first_allocation_id);
-                alloc.position_in_chain = position;
-                if let Some(next_id) = alloc.reallocation {
-                    current = next_id;
-                } else {
-                    break;
-                }
-            }
-        }
-
         let initial_timestamp = self.shift_timestamp(self.header.initial_timestamp);
-        let indices: Vec<AllocationId> = (0..self.allocations.len())
-            .map(|id| AllocationId::new(id as _))
-            .collect();
 
-        for (raw_backtrace_id, stats) in self.group_stats.iter().enumerate() {
-            let (backtrace_offset, backtrace_len) = self.backtraces[raw_backtrace_id];
-            for &frame_id in &self.backtraces_storage
-                [backtrace_offset as usize..(backtrace_offset + backtrace_len) as usize]
-            {
-                self.frames[frame_id].increment_count(stats.alloc_count);
-            }
-        }
-
-        fn cmp_by_time(
-            allocations: &[Allocation],
-            a_id: AllocationId,
-            b_id: AllocationId,
-        ) -> std::cmp::Ordering {
-            let a_alloc = &allocations[a_id.raw() as usize];
-            let b_alloc = &allocations[b_id.raw() as usize];
-            a_alloc
-                .timestamp
-                .cmp(&b_alloc.timestamp)
-                .then_with(|| a_id.raw().cmp(&b_id.raw()))
-        }
-
-        let mut sorted_by_timestamp = indices.clone();
-        let mut sorted_by_address = indices.clone();
-        let mut sorted_by_size = indices;
-        {
-            let allocations = &self.allocations;
-            sorted_by_timestamp.par_sort_by(|&a_id, &b_id| cmp_by_time(allocations, a_id, b_id));
-            sorted_by_address.par_sort_by_key(|index| allocations[index.raw() as usize].pointer);
-            sorted_by_size.par_sort_by_key(|index| allocations[index.raw() as usize].size);
-        }
-
+        // Sort operations chronologically - this is the only sorting we need for Firefox Profiler
         self.operations.par_sort_by_key(|(timestamp, _)| *timestamp);
         let operations: Vec<_> = self.operations.into_iter().map(|(_, op)| op).collect();
 
-        let mut current_total_usage_by_backtrace = vec![0; self.backtraces.len()];
-
-        let mut current_total_max_size_by_backtrace = Vec::new();
-        current_total_max_size_by_backtrace.resize(self.backtraces.len(), (0, initial_timestamp));
-
-        for &op in &operations {
-            let allocation = &self.allocations[op.id().raw() as usize];
-            let backtrace = allocation.backtrace;
-            let mut current = current_total_usage_by_backtrace[backtrace.raw() as usize];
-            if op.is_deallocation() {
-                current -= allocation.usable_size() as isize;
-            } else if op.is_allocation() {
-                current += allocation.usable_size() as isize;
-            } else if op.is_reallocation() {
-                let old_allocation =
-                    &self.allocations[allocation.reallocated_from.unwrap().raw() as usize];
-                current += allocation.usable_size() as isize;
-                current -= old_allocation.usable_size() as isize;
-            }
-
-            if current > current_total_max_size_by_backtrace[backtrace.raw() as usize].0 {
-                current_total_max_size_by_backtrace[backtrace.raw() as usize] =
-                    (current, allocation.timestamp);
-            }
-
-            current_total_usage_by_backtrace[backtrace.raw() as usize] = current;
-        }
-
+        // Shrink essential collections to fit
         self.allocations.shrink_to_fit();
         self.frames.shrink_to_fit();
         self.backtraces.shrink_to_fit();
         self.backtraces_storage.shrink_to_fit();
-        self.mallopts.shrink_to_fit();
-        self.group_stats.shrink_to_fit();
-        self.maps.shrink_to_fit();
 
-        for (index, (_, timestamp)) in current_total_max_size_by_backtrace.into_iter().enumerate() {
-            self.group_stats[index].max_total_usage_first_seen_at = timestamp;
-        }
-
-        let mut allocations_by_backtrace = DenseVecVec::new();
-        let mut index: Vec<_> = self.allocations_by_backtrace.into_iter().collect();
-        index.sort_by_key(|&(k, _)| k);
-
-        let allocations = &self.allocations;
-        for (backtrace_id, mut allocation_ids) in index {
-            debug_assert!(
-                allocation_ids.is_empty()
-                    || allocations[allocation_ids[0].raw() as usize].backtrace == backtrace_id
-            );
-            allocation_ids.sort_by(|&a_id, &b_id| cmp_by_time(allocations, a_id, b_id));
-            let index = allocations_by_backtrace.push(allocation_ids);
-            assert_eq!(index, backtrace_id.raw() as usize);
-        }
-
-        allocations_by_backtrace.shrink_to_fit();
-
-        let delta_list_for_map = self.delta_list_for_map;
-
-        self.maps.par_iter_mut().for_each(|map| {
-            let raw_delta_list = delta_list_for_map.get(&map.id).unwrap();
-            let mut new_delta_list = raw_delta_list.clone();
-            new_delta_list.sort_by_key(|(timestamp, _)| *timestamp);
-            for index in 0..new_delta_list.len() - 1 {
-                if new_delta_list[index].0 == new_delta_list[index + 1].0 {
-                    let delta = std::mem::take(&mut new_delta_list[index].1);
-                    new_delta_list[index + 1].1 += delta;
-                }
-            }
-
-            new_delta_list.retain(|(_, delta)| *delta != UsageDelta::default());
-
-            if map.regions.len() == 1 {
-                map.deallocation =
-                    map.regions[0]
-                        .deallocation
-                        .as_ref()
-                        .map(|deallocation| MapDeallocation {
-                            timestamp: deallocation.timestamp,
-                            source: deallocation
-                                .sources
-                                .first()
-                                .map(|source| source.source),
-                        });
-            } else if map
-                .regions
-                .iter()
-                .all(|region| region.deallocation.is_some())
-            {
-                let deallocation = map
-                    .regions
-                    .iter()
-                    .map(|region| region.deallocation.as_ref().unwrap())
-                    .max_by_key(|deallocation| deallocation.timestamp)
-                    .unwrap();
-                map.deallocation = Some(MapDeallocation {
-                    timestamp: deallocation.timestamp,
-                    source: deallocation
-                        .sources
-                        .first()
-                        .map(|source| source.source),
-                });
-            }
-
-            let mut last_usage = MapUsage {
-                timestamp: Timestamp::min(),
-                address_space: 0,
-                anonymous: 0,
-                shared_clean: 0,
-                shared_dirty: 0,
-                private_clean: 0,
-                private_dirty: 0,
-                swap: 0,
-            };
-
-            let mut peak_rss = 0;
-            let mut usage_history = Vec::with_capacity(new_delta_list.len());
-            for (timestamp, delta) in new_delta_list.into_iter() {
-                let usage = MapUsage {
-                    timestamp,
-                    address_space: (last_usage.address_space as i64 + delta.address_space) as u64,
-                    anonymous: (last_usage.anonymous as i64 + delta.anonymous) as u64,
-                    shared_clean: (last_usage.shared_clean as i64 + delta.shared_clean) as u64,
-                    shared_dirty: (last_usage.shared_dirty as i64 + delta.shared_dirty) as u64,
-                    private_clean: (last_usage.private_clean as i64 + delta.private_clean) as u64,
-                    private_dirty: (last_usage.private_dirty as i64 + delta.private_dirty) as u64,
-                    swap: (last_usage.swap as i64 + delta.swap) as u64,
-                };
-
-                peak_rss = std::cmp::max(peak_rss, usage.rss());
-                last_usage = usage.clone();
-                usage_history.push(usage);
-            }
-
-            map.usage_history = usage_history;
-            map.peak_rss = peak_rss;
-        });
-
-        let last_timestamp = self
-            .group_stats
+        let last_timestamp = operations
             .iter()
-            .map(|stats| stats.last_allocation)
+            .map(|op| self.allocations[op.id().raw() as usize].timestamp)
             .max()
             .unwrap_or(initial_timestamp);
         let last_timestamp = std::cmp::max(self.last_timestamp, last_timestamp);
+
         Data {
             id: self.id,
             initial_timestamp,
@@ -1829,25 +1622,12 @@ impl Loader {
             architecture: self.header.arch,
             pointer_size: self.header.pointer_size as _,
             interner: self.interner.into_inner(),
-            allocations: self.allocations,
-            sorted_by_timestamp,
-            sorted_by_address,
-            sorted_by_size,
             operations,
+            allocations: self.allocations,
             frames: self.frames,
             backtraces: self.backtraces,
             backtraces_storage: self.backtraces_storage,
-            allocations_by_backtrace,
-            total_allocated: self.total_allocated,
-            total_allocated_count: self.total_allocated_count,
-            total_freed: self.total_freed,
-            total_freed_count: self.total_freed_count,
-            mallopts: self.mallopts,
-            maximum_backtrace_depth: self.maximum_backtrace_depth,
-            group_stats: self.group_stats,
-            chains,
-            maps: self.maps,
-            // Pass library information for accurate Firefox Profiler export
+            // Library information for accurate Firefox Profiler export
             binaries: self.binaries,
             address_space_maps: self.address_space_maps,
         }
