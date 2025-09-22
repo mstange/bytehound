@@ -113,38 +113,72 @@ The current `export_fxprof_command` in `cli-core/src/lib.rs` follows this flow:
 3. **Event Ordering**: Operations need to be in chronological order
 4. **Backtrace Dependencies**: Exporter needs immediate access to frame data when processing allocations
 
-### Combination Strategy Options
+### Key Insight: Raw Addresses + Accurate Library Information
 
-#### Option 1: Event Streaming with Callback
-- Modify loader to accept an exporter callback
-- Stream allocation/deallocation events as they're processed
-- Exporter maintains its own state and writes output incrementally
-- **Challenge**: Exporter needs access to frame/string data as events arrive
+**Current Problem**: The complexity stems from symbol resolution during export. The current exporter creates fake library information because it doesn't have access to the real library data that the loader processes.
 
-#### Option 2: Shared State Design
-- Create a shared data structure between loader and exporter
-- Loader populates frames/strings as discovered
-- Exporter can query this shared state during streaming
-- **Challenge**: Maintains some memory overhead
+**Solution**: Use raw addresses in the Firefox Profiler with accurate library information from the loader:
 
-#### Option 3: Two-Pass with Streaming
-- First pass: Build frames/strings/backtraces (minimal memory)
-- Second pass: Stream through events again, export directly
-- **Challenge**: Requires reading input twice
+1. **Avoid Symbol Resolution**: Write `FrameAddress::InstructionPointer(address.raw())` directly
+2. **Accurate Libraries**: Loader has access to `BinaryData` with real build IDs, debug links, paths
+3. **Firefox Profiler Symbolicates**: Let the profiler handle symbolication with proper library info
 
-### Recommended Approach
+### Current Library Information Issues
 
-**Phase 1: Implement Option 1**
-1. Create a trait for export callbacks during loading
-2. Modify loader to call export callbacks for each allocation event
-3. FxprofExporter implements the callback trait
-4. Exporter maintains its own frame/string resolution by accessing loader state
+**In Exporter** (`exporter_fxprof.rs:314-322`):
+```rust
+let lib = self.profile.add_lib(LibraryInfo {
+    name: name_str.to_string(),        // Just the string name
+    debug_name: name_str.to_string(),  // Same as name
+    path: name_str.to_string(),        // Same as name
+    debug_path: name_str.to_string(),  // Same as name
+    debug_id: DebugId::nil(),          // ❌ Fake/empty
+    code_id: None,                     // ❌ Missing
+    arch: None,                        // ❌ Missing
+});
+```
 
-**Key Changes Needed:**
-- `Loader` exposes frame/string resolution methods
-- `FxprofExporter` modified to work with streaming events
-- Event callback mechanism in loader
-- Maintain ordering guarantees
+**In Loader** (`loader.rs:642-648`):
+```rust
+let debug_binary_data = if let Some(binary_data) = binaries.get(&region.name).cloned() {
+    let debug_binary_data = debug_info_index.get(
+        basename,
+        binary_data.debuglink(),     // ✅ Real debug link
+        binary_data.build_id(),      // ✅ Real build ID
+    );
+    // Plus: binary_data.name(), arch info, etc.
+```
+
+### Improved Combination Strategy
+
+**Two-Pass Approach** (acknowledging need for sorting):
+
+#### Pass 1: Library Discovery & Event Collection
+1. Process events to discover all libraries and their mappings
+2. Collect `address_space_maps` and `binaries` from loader
+3. Build accurate `LibraryInfo` structures with real build IDs, paths, arch
+4. Sort events chronologically (necessary anyway)
+
+#### Pass 2: Streaming Export
+1. Create Firefox Profiler with accurate library information
+2. Process sorted events in chronological order
+3. For each frame: emit raw `FrameAddress::InstructionPointer(address)`
+4. No string resolution or symbolication needed during export
+
+### Library Information Mapping
+
+**Available from Loader**:
+- `self.binaries: HashMap<String, Arc<BinaryData>>` - Binary files with metadata
+- `self.address_space_maps: RangeMap<Region>` - Memory mappings
+- `BinaryData.build_id()` - Real build IDs for symbolication
+- `BinaryData.debuglink()` - Debug symbol file references
+- `BinaryData.name()` - Library paths
+- `region.name` - Mapped library names
+
+**Export to Firefox Profiler**:
+- Accurate `LibraryInfo` with real build IDs enables proper symbolication
+- Raw addresses reference the correct libraries
+- Firefox Profiler can resolve symbols externally
 
 ## Implementation Plan
 
@@ -160,29 +194,56 @@ The current `export_fxprof_command` in `cli-core/src/lib.rs` follows this flow:
 3. Update Cargo.toml to remove unused dependencies
 
 ### Phase 3: Combine Loader and Exporter
-1. Design callback trait for streaming events
-2. Modify `Loader` to support streaming callbacks
-3. Refactor `FxprofExporter` to work with streaming
-4. Optimize memory usage
+1. **Integrate Export into Loader**: Make `Loader` specifically export Firefox Profiler format
+2. **Remove Symbol Resolution**: Use raw addresses with accurate library information
+3. **Two-Pass Processing**:
+   - Pass 1: Collect events and build accurate library mappings
+   - Pass 2: Stream export with raw addresses
+4. **Simplify Interface**: Replace generic `Data` structure with direct export
 
 ## Expected Benefits
 
-- **Reduced Binary Size**: Remove unused exporters and commands
-- **Lower Memory Usage**: Stream processing instead of full data in memory
-- **Faster Processing**: Eliminate intermediate data structure building
-- **Simpler Codebase**: Focus only on export functionality
+- **Reduced Binary Size**: Remove unused exporters and commands ✅ **Completed**
+- **Lower Memory Usage**: Eliminate intermediate `Data` structure, process events directly
+- **Faster Processing**: Remove symbol resolution overhead during export
+- **Accurate Symbolication**: Firefox Profiler gets real library info instead of placeholders
+- **Simpler Codebase**: Single-purpose loader focused on Firefox Profiler output
+
+## Advantages of Raw Address Approach
+
+- **Eliminates Complex Symbol Resolution**: No need for `address_to_frame()` during export
+- **Reduces Memory Pressure**: No need to store resolved symbol strings
+- **Better Library Information**: Access to real build IDs, debug links, arch info from `BinaryData`
+- **Firefox Profiler Handles Symbolication**: More efficient and accurate than embedded resolution
+- **Maintains Compatibility**: Test snapshot update is acceptable tradeoff
 
 ## Risks and Considerations
 
-- **Complex Refactoring**: Loader is 1,860+ lines with intricate debug symbol handling
-- **State Management**: Exporter needs access to evolving loader state
-- **Testing**: Must ensure output compatibility with existing Firefox Profiler format
-- **Performance**: Streaming may introduce new bottlenecks in symbol resolution
+- **Test Snapshot Updates**: Will need to update snapshots due to raw addresses ✅ **Acceptable**
+- **Library Mapping Complexity**: Need to correctly map addresses to accurate library information
+- **Two-Pass Requirement**: Still need sorting pass, but this is unavoidable anyway
+- **Interface Changes**: `export_fxprof_command` interface remains the same, internal changes only
 
 ## Next Steps
 
 1. ✅ Complete this analysis
-2. 🔄 Commit findings
-3. Begin implementing slimmed down version
-4. Test and validate reduced functionality
-5. Design and implement loader/exporter combination
+2. ✅ Commit findings
+3. ✅ Begin implementing slimmed down version
+4. ✅ Test and validate reduced functionality
+5. **Next**: Design and implement loader/exporter combination with raw addresses
+
+## Implementation Strategy for Combined Approach
+
+### Modified `Loader` Structure
+1. **Remove Generic Data Building**: Eliminate construction of full `Data` structure
+2. **Direct Firefox Profiler Export**: `Loader` outputs Firefox Profiler JSON directly
+3. **Library Information Pass**: First pass builds accurate `LibraryInfo` from `BinaryData`
+4. **Event Stream Pass**: Second pass processes events with raw addresses
+
+### Key Changes Required
+1. **`exporter_fxprof.rs`**: Modify to accept raw addresses and real library info
+2. **`loader.rs`**: Add Firefox Profiler export capability, remove generic data building
+3. **`lib.rs`**: Simplify `export_fxprof_command` to use integrated loader/exporter
+4. **Remove**: Most of `data.rs` data structure complexity
+
+This approach significantly simplifies the codebase while providing better symbolication accuracy.
