@@ -17,7 +17,10 @@ pub use crate::data::{
     FrameId, Mallopt, MalloptKind, Map, MapId, MapUsage, Operation, OperationId, RegionFlags,
     StringId, Timestamp, UsageDelta,
 };
-pub use crate::exporter_fxprof::{export_as_fxprof, export_as_fxprof_with_timestamp};
+pub use crate::exporter_fxprof::{
+    export_as_fxprof, export_as_fxprof_with_timestamp,
+    export_as_fxprof_with_timestamp_and_debug_symbols,
+};
 pub use crate::frame::Frame;
 pub use crate::loader::Loader;
 pub use crate::reader::parse_events;
@@ -53,16 +56,17 @@ pub fn export_fxprof_command<P: AsRef<Path>>(
     // Get the file's modified time to use as a deterministic timestamp
     let file_timestamp = input_path.metadata()?.modified().ok();
 
-    let data = Loader::load_from_stream(fp, debug_symbols)?;
+    let data = Loader::load_from_stream(fp, debug_symbols.clone())?;
     let data_out = File::create(output_path)?;
     let data_out = BufWriter::new(data_out);
 
-    export_as_fxprof_with_timestamp(
+    export_as_fxprof_with_timestamp_and_debug_symbols(
         &data,
         None, /*Some(0.000005)*/
         data_out,
         |_, _| true,
         file_timestamp,
+        debug_symbols,
     )?;
     Ok(())
 }
@@ -85,8 +89,9 @@ mod tests {
             input_path
         );
 
-        // Run our function
-        let result = export_fxprof_command(&input_path, &test_output_path, vec![]);
+        // Run our function with debug symbols pointing to samples directory
+        let debug_symbols = vec![std::path::PathBuf::from("../samples")];
+        let result = export_fxprof_command(&input_path, &test_output_path, debug_symbols);
         assert!(result.is_ok(), "export_fxprof_command failed: {:?}", result);
 
         // Verify the output file was created

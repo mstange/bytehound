@@ -10,7 +10,7 @@ use fxprof_processed_profile::{
     LibraryInfo, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval, StackHandle,
     ThreadHandle, Timestamp,
 };
-use nwind::BinaryData;
+use nwind::{BinaryData, DebugInfoIndex};
 use rand::rngs::ThreadRng;
 use uuid::Uuid;
 
@@ -37,6 +37,7 @@ pub struct FxprofExporter<'a> {
     bernoulli_filter: Option<(FastBernoulli, ThreadRng, HashSet<DataPointer>)>,
 
     data: &'a Data,
+    debug_info_index: Option<DebugInfoIndex>,
 }
 
 /*
@@ -62,10 +63,11 @@ pub struct FxprofExporter<'a> {
 */
 
 impl<'a> FxprofExporter<'a> {
-    fn new(
+    fn new_with_debug_symbols(
         data: &'a Data,
         probability_per_byte: Option<f64>,
         reference_timestamp: Option<SystemTime>,
+        debug_symbols: Option<Vec<std::path::PathBuf>>,
     ) -> Self {
         let reference_time = reference_timestamp.unwrap_or_else(SystemTime::now);
         let mut profile = Profile::new(
@@ -130,6 +132,17 @@ impl<'a> FxprofExporter<'a> {
             None => None,
         };
 
+        // Create debug info index if debug symbols are provided
+        let debug_info_index = if let Some(debug_symbols) = debug_symbols {
+            let mut debug_info_index = DebugInfoIndex::new();
+            for path in debug_symbols {
+                debug_info_index.add(path.as_ref() as &std::path::Path);
+            }
+            Some(debug_info_index)
+        } else {
+            None
+        };
+
         let mut exporter = Self {
             profile,
             process,
@@ -148,6 +161,7 @@ impl<'a> FxprofExporter<'a> {
             bernoulli_filter,
 
             data,
+            debug_info_index,
         };
 
         // NEW: Process all libraries immediately during initialization
@@ -179,11 +193,31 @@ impl<'a> FxprofExporter<'a> {
             .build_id()
             .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
 
+        // Resolve actual debug file path if debug info index is available
+        let debug_path = if let Some(debug_info_index) = &mut self.debug_info_index {
+            // Try to find a local debug file using the same logic as the original loader
+            let debug_binary_data =
+                debug_info_index.get(name_str, binary_data.debuglink(), binary_data.build_id());
+            if let Some(debug_binary_data) = debug_binary_data {
+                // Use the path from the debug binary data if found, but make it absolute
+                let local_path = debug_binary_data.name();
+                std::fs::canonicalize(local_path)
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| local_path.to_string())
+            } else {
+                // Fall back to original path if no debug file found
+                library_path.to_string()
+            }
+        } else {
+            // No debug info index available, use original path
+            library_path.to_string()
+        };
+
         self.profile.add_lib(LibraryInfo {
             name: name_str.to_string(),
             debug_name: name_str.to_string(),
             path: library_path.to_string(),
-            debug_path: library_path.to_string(),
+            debug_path,
             debug_id,
             code_id,
             arch: Some(self.data.architecture.clone()),
@@ -364,10 +398,57 @@ pub fn export_as_fxprof_with_timestamp<
     data: &Data,
     probability_per_byte: Option<f64>,
     data_out: T,
-    mut filter: F,
+    filter: F,
     reference_timestamp: Option<SystemTime>,
 ) -> io::Result<()> {
-    let mut exporter = FxprofExporter::new(data, probability_per_byte, reference_timestamp);
+    export_as_fxprof_with_timestamp_and_debug_symbols_impl(
+        data,
+        probability_per_byte,
+        data_out,
+        filter,
+        reference_timestamp,
+        None,
+    )
+}
+
+pub fn export_as_fxprof_with_timestamp_and_debug_symbols<
+    T: io::Write,
+    F: FnMut(AllocationId, &Allocation) -> bool,
+>(
+    data: &Data,
+    probability_per_byte: Option<f64>,
+    data_out: T,
+    filter: F,
+    reference_timestamp: Option<SystemTime>,
+    debug_symbols: Vec<std::path::PathBuf>,
+) -> io::Result<()> {
+    export_as_fxprof_with_timestamp_and_debug_symbols_impl(
+        data,
+        probability_per_byte,
+        data_out,
+        filter,
+        reference_timestamp,
+        Some(debug_symbols),
+    )
+}
+
+fn export_as_fxprof_with_timestamp_and_debug_symbols_impl<
+    T: io::Write,
+    F: FnMut(AllocationId, &Allocation) -> bool,
+>(
+    data: &Data,
+    probability_per_byte: Option<f64>,
+    data_out: T,
+    mut filter: F,
+    reference_timestamp: Option<SystemTime>,
+    debug_symbols: Option<Vec<std::path::PathBuf>>,
+) -> io::Result<()> {
+    let mut exporter = FxprofExporter::new_with_debug_symbols(
+        data,
+        probability_per_byte,
+        reference_timestamp,
+        debug_symbols,
+    );
     let mut total_memory = 0;
     for op in data.operations() {
         match op {
