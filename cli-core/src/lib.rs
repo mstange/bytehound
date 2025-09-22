@@ -3,9 +3,6 @@ extern crate log;
 #[macro_use]
 extern crate bitflags;
 
-#[cfg(test)]
-#[macro_use]
-extern crate quickcheck;
 
 mod data;
 mod exporter_fxprof;

@@ -111,42 +111,6 @@ impl<K, T> VecVec<K, T> {
     }
 }
 
-#[derive(Default)]
-pub struct DenseVecVec<T> {
-    index: Vec<(u32, u32)>,
-    storage: Vec<T>,
-}
-
-impl<T> DenseVecVec<T> {
-    #[inline]
-    pub fn new() -> Self {
-        DenseVecVec {
-            index: Vec::new(),
-            storage: Vec::new(),
-        }
-    }
-
-    #[inline]
-    pub fn push<I: IntoIterator<Item = T>>(&mut self, iter: I) -> usize {
-        let offset = self.storage.len();
-        self.storage.extend(iter);
-        let length = self.storage.len() - offset;
-        let index = self.index.len();
-        self.index.push((offset as _, length as _));
-        index
-    }
-
-    #[inline]
-    pub fn get(&self, index: usize) -> &[T] {
-        let (offset, length) = self.index[index];
-        &self.storage[(offset as usize)..(offset + length) as usize]
-    }
-
-    pub fn shrink_to_fit(&mut self) {
-        self.index.shrink_to_fit();
-        self.storage.shrink_to_fit();
-    }
-}
 
 #[test]
 fn test_vecvec() {
