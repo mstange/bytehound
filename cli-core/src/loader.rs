@@ -40,25 +40,6 @@ pub struct AddressMapping {
     pub size: u64,
 }
 
-fn clean_symbol(input: Cow<str>) -> Cow<str> {
-    // TODO: Make this faster.
-    input
-        .replace("> >", ">>")
-        .replace(
-            "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>>",
-            "std::string",
-        )
-        .into()
-}
-
-#[test]
-fn test_clean_symbol() {
-    let symbol = "google::protobuf::RepeatedPtrField<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::TypeHandler*::Type google::protobuf::internal::RepeatedPtrFieldBase::Add<google::protobuf::RepeatedPtrField<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::TypeHandler>()";
-    assert_eq!(
-        clean_symbol( symbol.into() ),
-        "google::protobuf::RepeatedPtrField<std::string::TypeHandler*::Type google::protobuf::internal::RepeatedPtrFieldBase::Add<google::protobuf::RepeatedPtrField<std::string::TypeHandler>()"
-    );
-}
 
 pub struct Loader {
     id: DataId,
@@ -108,38 +89,14 @@ pub struct Loader {
 }
 
 fn address_to_frame<F: FnMut(Frame)>(
-    address_space: &dyn IAddressSpace,
-    interner: &mut StringInterner,
+    _address_space: &dyn IAddressSpace,
+    _interner: &mut StringInterner,
     address: u64,
     mut callback: F,
 ) {
-    address_space.decode_symbol_while(address, &mut |frame| {
-        let mut output = Frame::new_unknown(CodePointer::new(address));
-        if let Some(str) = frame.library.take() {
-            output.set_library(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.demangled_name.take() {
-            let str = clean_symbol(str);
-            output.set_function(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.name.take() {
-            output.set_raw_function(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.file.take() {
-            output.set_source(interner.get_or_intern(str));
-        }
-        if let Some(value) = frame.line.take() {
-            output.set_line(value as _);
-        }
-        if let Some(value) = frame.column.take() {
-            output.set_column(value as _);
-        }
-
-        output.set_is_inline(frame.is_inline);
-
-        callback(output);
-        true
-    });
+    // For Firefox Profiler export, we only need raw addresses - no symbolication
+    let frame = Frame::new_unknown(CodePointer::new(address));
+    callback(frame);
 }
 
 trait PointerSize: Into<u64> {
@@ -668,26 +625,11 @@ impl Loader {
     }
 
     fn handle_backtrace(&mut self, id: BacktraceId, potentially_call_to_new: bool) {
-        let (offset, length) = self.backtraces[id.raw() as usize];
+        let (_offset, length) = self.backtraces[id.raw() as usize];
         self.maximum_backtrace_depth = cmp::max(self.maximum_backtrace_depth, length as _);
 
-        if potentially_call_to_new {
-            let interner = self.interner.get_mut();
-            let frames = &self.frames;
-            let mut iter = self.backtraces_storage[offset as usize..]
-                .iter()
-                .rev()
-                .flat_map(|&id| {
-                    frames[id]
-                        .raw_function()
-                        .and_then(|id| interner.resolve(id))
-                });
-            if let Some(name) = iter.next() {
-                if name == "_ZNSt16_Sp_counted_baseILN9__gnu_cxx12_Lock_policyE2EEC4Ev" {
-                    self.shared_ptr_backtraces.insert(id);
-                }
-            }
-        }
+        // Shared pointer detection removed - not needed for Firefox Profiler export
+        let _ = potentially_call_to_new;
 
         self.allocations_by_backtrace.entry(id).or_default();
 
@@ -1303,27 +1245,10 @@ impl Loader {
                 column,
                 is_inline,
             } => {
-                let mut frame = Frame::new_unknown(CodePointer::new(address));
-                if library != 0xFFFFFFFF {
-                    frame.set_library(*self.string_id_map.get(&library).unwrap());
-                }
-                if raw_function != 0xFFFFFFFF {
-                    frame.set_raw_function(*self.string_id_map.get(&raw_function).unwrap());
-                }
-                if function != 0xFFFFFFFF {
-                    frame.set_function(*self.string_id_map.get(&function).unwrap());
-                }
-                if source != 0xFFFFFFFF {
-                    frame.set_source(*self.string_id_map.get(&source).unwrap());
-                }
-                if line != 0xFFFFFFFF {
-                    frame.set_line(line);
-                }
-                if column != 0xFFFFFFFF {
-                    frame.set_column(column);
-                }
-
-                frame.set_is_inline(is_inline);
+                // For Firefox Profiler export, we only need the raw address
+                let frame = Frame::new_unknown(CodePointer::new(address));
+                // Ignore all symbolication data: library, raw_function, function, source, line, column, is_inline
+                let _ = (library, raw_function, function, source, line, column, is_inline);
                 self.frames.push(frame);
             }
             Event::DecodedBacktrace { frames } => {

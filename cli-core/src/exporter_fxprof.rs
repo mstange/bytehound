@@ -26,7 +26,7 @@ pub struct FxprofExporter<'a> {
     root_stack: StackHandle,
     placeholder_dealloc_stack: StackHandle,
     backtrace_to_stack_handle: HashMap<BacktraceId, StackHandle>,
-    frame_address_to_frame_handle: HashMap<(CodePointer, usize), FrameHandle>,
+    frame_address_to_frame_handle: HashMap<CodePointer, FrameHandle>,
 
     memory_counter: CounterHandle,
     alloc_count_since_last_counter_sample: u32,
@@ -304,15 +304,9 @@ impl<'a> FxprofExporter<'a> {
             return parent_stack_handle;
         }
 
-        let mut inline_depth = 0;
         for frame_id in frame_ids.iter().rev() {
             let frame = self.data.get_frame(*frame_id);
-            if frame.is_inline() {
-                inline_depth += 1;
-            } else {
-                inline_depth = 0;
-            }
-            let frame_handle = self.resolve_frame_handle(frame, inline_depth);
+            let frame_handle = self.resolve_frame_handle(frame);
             parent_stack_handle =
                 self.profile
                     .handle_for_stack(self.thread, frame_handle, Some(parent_stack_handle));
@@ -323,11 +317,11 @@ impl<'a> FxprofExporter<'a> {
         parent_stack_handle
     }
 
-    fn resolve_frame_handle(&mut self, frame: &Frame, inline_depth: usize) -> FrameHandle {
+    fn resolve_frame_handle(&mut self, frame: &Frame) -> FrameHandle {
         let address = frame.address();
         if let Some(&handle) = self
             .frame_address_to_frame_handle
-            .get(&(address, inline_depth))
+            .get(&address)
         {
             return handle;
         }
@@ -341,7 +335,7 @@ impl<'a> FxprofExporter<'a> {
         );
 
         self.frame_address_to_frame_handle
-            .insert((address, inline_depth), frame_handle);
+            .insert(address, frame_handle);
 
         frame_handle
     }
