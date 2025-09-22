@@ -308,61 +308,83 @@ impl<'a> FxprofExporter<'a> {
         &mut self,
         library_name_string_id: Option<StringId>,
     ) -> NativeSymbolHandle {
-        *self
-            .lib_symbol_for_module_string
-            .entry(library_name_string_id)
-            .or_insert_with(|| {
-                let name_str = match library_name_string_id {
-                    Some(string_id) => self.data.interner().resolve(string_id).unwrap(),
-                    None => "<unknown>",
-                };
+        // First, check if we already have this symbol
+        if let Some(&handle) = self.lib_symbol_for_module_string.get(&library_name_string_id) {
+            return handle;
+        }
 
-                // Try to find real library information from loader data
-                let (debug_id, code_id, arch, debug_path) =
-                    if let Some(binary_data) = self.data.binaries.get(name_str) {
-                        // Found real binary data - extract accurate information
-                        let debug_id = binary_data
-                            .build_id()
-                            .map(|build_id| DebugId::from_identifier(build_id, true))
-                            .unwrap_or_else(DebugId::nil);
+        // We need to create it - get the name without borrowing self
+        let name_str = match library_name_string_id {
+            Some(string_id) => self.data.interner().resolve(string_id).unwrap(),
+            None => "<unknown>",
+        };
 
-                        let code_id = binary_data
-                            .build_id()
-                            .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
+        // Try to find real library information from loader data
+        // First try exact match, then try basename match
+        let binary_data = self.data.binaries.get(name_str)
+            .or_else(|| {
+                // Try to find by basename matching
+                self.data.binaries.iter()
+                    .find(|(path, _)| {
+                        if let Some(basename) = std::path::Path::new(path).file_name() {
+                            basename.to_string_lossy() == name_str
+                        } else {
+                            false
+                        }
+                    })
+                    .map(|(_, binary_data)| binary_data)
+            });
 
-                        // Get architecture from the binary data if available
-                        let arch = Some(self.data.architecture.clone());
+        let (debug_id, code_id, arch, debug_path) =
+            if let Some(binary_data) = binary_data {
+                // Found real binary data - extract accurate information
+                let debug_id = binary_data
+                    .build_id()
+                    .map(|build_id| DebugId::from_identifier(build_id, true))
+                    .unwrap_or_else(DebugId::nil);
 
-                        // Use the binary name as debug path
-                        let debug_path = name_str.to_string();
+                let code_id = binary_data
+                    .build_id()
+                    .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
 
-                        (debug_id, code_id, arch, debug_path)
-                    } else {
-                        // Fallback to placeholder values
-                        (DebugId::nil(), None, None, name_str.to_string())
-                    };
+                // Get architecture from the binary data if available
+                let arch = Some(self.data.architecture.clone());
 
-                let lib = self.profile.add_lib(LibraryInfo {
-                    name: name_str.to_string(),
-                    debug_name: name_str.to_string(),
-                    path: name_str.to_string(),
-                    debug_path,
-                    debug_id,
-                    code_id,
-                    arch,
-                });
+                // Use the binary name as debug path
+                let debug_path = name_str.to_string();
 
-                // Store lib handle for potential mapping addition
-                self.lib_name_to_lib_handle.insert(name_str.to_string(), lib);
+                (debug_id, code_id, arch, debug_path)
+            } else {
+                // Fallback to placeholder values
+                (DebugId::nil(), None, None, name_str.to_string())
+            };
 
-                let sym = Symbol {
-                    address: 0,
-                    size: None,
-                    name: String::from("<symbol>"),
-                };
-                self.profile
-                    .handle_for_native_symbol(self.thread, lib, &sym)
-            })
+        let lib = self.profile.add_lib(LibraryInfo {
+            name: name_str.to_string(),
+            debug_name: name_str.to_string(),
+            path: name_str.to_string(),
+            debug_path,
+            debug_id,
+            code_id,
+            arch,
+        });
+
+        // Store lib handle for mapping addition
+        self.lib_name_to_lib_handle.insert(name_str.to_string(), lib);
+
+        // Add library mappings immediately (now that self is not borrowed)
+        self.add_library_mappings(name_str, lib);
+
+        let sym = Symbol {
+            address: 0,
+            size: None,
+            name: String::from("<symbol>"),
+        };
+        let handle = self.profile.handle_for_native_symbol(self.thread, lib, &sym);
+
+        // Store the handle for future lookups
+        self.lib_symbol_for_module_string.insert(library_name_string_id, handle);
+        handle
     }
 
     fn add_library_mappings(&mut self, library_name: &str, lib_handle: LibraryHandle) {
@@ -387,12 +409,6 @@ impl<'a> FxprofExporter<'a> {
     }
 
     fn finish(&mut self) {
-        // Add all library mappings after all libraries are created
-        let lib_handles: Vec<_> = self.lib_name_to_lib_handle.clone().into_iter().collect();
-        for (library_name, lib_handle) in lib_handles {
-            self.add_library_mappings(&library_name, lib_handle);
-        }
-
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
     }
 
