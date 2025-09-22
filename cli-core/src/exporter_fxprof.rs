@@ -63,10 +63,11 @@ pub struct FxprofExporter<'a> {
 */
 
 impl<'a> FxprofExporter<'a> {
-    fn new(data: &'a Data, probability_per_byte: Option<f64>) -> Self {
+    fn new(data: &'a Data, probability_per_byte: Option<f64>, reference_timestamp: Option<SystemTime>) -> Self {
+        let reference_time = reference_timestamp.unwrap_or_else(SystemTime::now);
         let mut profile = Profile::new(
             data.executable(),
-            ReferenceTimestamp::from_system_time(SystemTime::now()),
+            ReferenceTimestamp::from_system_time(reference_time),
             SamplingInterval::from_millis(1),
         );
         let process = profile.add_process(
@@ -356,9 +357,19 @@ pub fn export_as_fxprof<T: io::Write, F: FnMut(AllocationId, &Allocation) -> boo
     data: &Data,
     probability_per_byte: Option<f64>,
     data_out: T,
-    mut filter: F,
+    filter: F,
 ) -> io::Result<()> {
-    let mut exporter = FxprofExporter::new(data, probability_per_byte);
+    export_as_fxprof_with_timestamp(data, probability_per_byte, data_out, filter, None)
+}
+
+pub fn export_as_fxprof_with_timestamp<T: io::Write, F: FnMut(AllocationId, &Allocation) -> bool>(
+    data: &Data,
+    probability_per_byte: Option<f64>,
+    data_out: T,
+    mut filter: F,
+    reference_timestamp: Option<SystemTime>,
+) -> io::Result<()> {
+    let mut exporter = FxprofExporter::new(data, probability_per_byte, reference_timestamp);
     let mut total_memory = 0;
     for op in data.operations() {
         match op {

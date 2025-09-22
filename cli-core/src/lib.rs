@@ -41,7 +41,7 @@ pub use crate::data::{
 };
 pub use crate::exporter_flamegraph::export_as_flamegraph;
 pub use crate::exporter_flamegraph_pl::export_as_flamegraph_pl;
-pub use crate::exporter_fxprof::export_as_fxprof;
+pub use crate::exporter_fxprof::{export_as_fxprof, export_as_fxprof_with_timestamp};
 pub use crate::exporter_heaptrack::export_as_heaptrack;
 pub use crate::exporter_replay::export_as_replay;
 pub use crate::frame::Frame;
@@ -86,12 +86,17 @@ pub fn export_fxprof_command<P: AsRef<Path>>(
     output_path: P,
     debug_symbols: Vec<std::path::PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let input_path = input_path.as_ref();
     let fp = File::open(input_path)?;
+
+    // Get the file's modified time to use as a deterministic timestamp
+    let file_timestamp = input_path.metadata()?.modified().ok();
+
     let data = Loader::load_from_stream(fp, debug_symbols)?;
     let data_out = File::create(output_path)?;
     let data_out = BufWriter::new(data_out);
 
-    export_as_fxprof(&data, None /*Some(0.000005)*/, data_out, |_, _| true)?;
+    export_as_fxprof_with_timestamp(&data, None /*Some(0.000005)*/, data_out, |_, _| true, file_timestamp)?;
     Ok(())
 }
 
