@@ -1,9 +1,9 @@
 #![allow(unexpected_cfgs)]
 
-use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 use std::process;
+use std::env;
 
 use log::{error, log_enabled};
 
@@ -13,6 +13,7 @@ use cli_core::export_fxprof_command;
 
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 
 #[derive(StructOpt, Debug)]
 struct Opt {

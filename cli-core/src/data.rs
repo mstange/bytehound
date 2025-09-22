@@ -1,3 +1,6 @@
+use std::borrow::{Borrow, Cow};
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::iter::FusedIterator;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -5,11 +8,14 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ahash::AHashMap as HashMap;
-use fast_range_map::RangeMap;
-use nwind::proc_maps::Region;
 use nwind::BinaryData;
+use nwind::proc_maps::Region;
+use fast_range_map::RangeMap;
 
 use crate::frame::Frame;
+use crate::tree::Tree;
+use crate::tree_printer::dump_tree;
+use crate::util::{table_to_string, ReadableSize};
 
 pub use common::event::DataId;
 pub use common::event::RegionFlags;
@@ -188,6 +194,12 @@ impl BacktraceId {
 
 pub type BacktraceStorageRef = (u32, u32);
 
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum SourceKey {
+    Address(CodePointer),
+    Location(StringId, u32),
+    Function(StringId),
+}
 
 bitflags! {
     pub struct AllocationFlags: u8 {
@@ -198,6 +210,13 @@ bitflags! {
         const IS_SHARED_PTR     = 1 << 6;
         const IS_CALLOC         = 1 << 7;
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct AllocationChain {
+    pub first: AllocationId,
+    pub last: AllocationId,
+    pub length: u32,
 }
 
 #[derive(Debug)]
@@ -215,6 +234,35 @@ pub struct Allocation {
     pub flags: AllocationFlags,
     pub extra_usable_space: u32,
     pub marker: u32,
+}
+
+#[derive(Debug)]
+pub struct GroupStatistics {
+    pub first_allocation: Timestamp,
+    pub last_allocation: Timestamp,
+    pub alloc_count: u64,
+    pub alloc_size: u64,
+    pub free_count: u64,
+    pub free_size: u64,
+    pub min_size: u64,
+    pub max_size: u64,
+    pub max_total_usage_first_seen_at: Timestamp,
+}
+
+impl Default for GroupStatistics {
+    fn default() -> Self {
+        GroupStatistics {
+            first_allocation: Timestamp::max(),
+            last_allocation: Timestamp::min(),
+            alloc_count: 0,
+            alloc_size: 0,
+            free_count: 0,
+            free_size: 0,
+            min_size: -1_i64 as u64,
+            max_size: 0,
+            max_total_usage_first_seen_at: Timestamp::min(),
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -542,6 +590,119 @@ pub struct CountAndSize {
     pub size: u64,
 }
 
+#[inline]
+fn binary_search_range<'a, T, V, W, F>(
+    array: &'a [T],
+    min: Option<V>,
+    max: Option<V>,
+    callback: F,
+) -> Range<usize>
+where
+    V: Ord,
+    W: Borrow<V>,
+    F: Fn(&'a T) -> W,
+{
+    if array.is_empty() {
+        return 0..0;
+    }
+
+    let start = if let Some(min) = min {
+        if min > *callback(array.last().unwrap()).borrow() {
+            return 0..0;
+        }
+
+        if min <= *callback(array.first().unwrap()).borrow() {
+            0
+        } else {
+            match array.binary_search_by(|key| callback(key).borrow().cmp(&min)) {
+                Ok(mut index) => {
+                    while index > 0
+                        && callback(&array[index - 1]).borrow().cmp(&min) == Ordering::Equal
+                    {
+                        index -= 1;
+                    }
+                    index
+                }
+                Err(index) => index,
+            }
+        }
+    } else {
+        0
+    };
+
+    let end = if let Some(max) = max {
+        if max < *callback(array.first().unwrap()).borrow() {
+            return 0..0;
+        }
+
+        if max >= *callback(array.last().unwrap()).borrow() {
+            array.len()
+        } else {
+            match array.binary_search_by(|key| callback(key).borrow().cmp(&max)) {
+                Ok(mut index) => {
+                    while index + 1 < array.len()
+                        && callback(&array[index + 1]).borrow().cmp(&max) == Ordering::Equal
+                    {
+                        index += 1;
+                    }
+                    index + 1
+                }
+                Err(index) => index,
+            }
+        }
+    } else {
+        array.len()
+    };
+
+    start..end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::binary_search_range;
+
+    quickcheck! {
+        fn binary_search_range_works( xs: Vec< u8 >, min: Option< u8 >, max: Option< u8 > ) -> bool {
+            let mut xs = xs;
+            let mut min = min;
+            let mut max = max;
+            let swap = matches!((min, max), (Some( min ), Some( max )) if max < min);
+
+            if swap {
+                ::std::mem::swap( &mut min, &mut max );
+            }
+
+            xs.sort();
+            let range = binary_search_range( &xs, min, max, |value| value );
+            let expected: Vec< _ > = xs.iter().cloned().filter( |&x| min.map( |min| x >= min ).unwrap_or( true ) && max.map( |max| x <= max ).unwrap_or( true ) ).collect();
+            &xs[ range ] == expected.as_slice()
+        }
+    }
+
+    #[test]
+    fn test_binary_search_range() {
+        assert_eq!(
+            binary_search_range(&[86, 87][..], None, Some(86), |value| value),
+            0..1
+        );
+
+        assert_eq!(
+            binary_search_range(&[0, 80, 80][..], Some(80), None, |value| value),
+            1..3
+        );
+
+        assert_eq!(
+            binary_search_range(
+                &[0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2][..],
+                Some(1),
+                Some(1),
+                |value| value
+            ),
+            1..10
+        );
+    }
+}
+
 #[allow(clippy::items_after_test_module)]
 pub trait SliceLikeIterator:
     DoubleEndedIterator + ExactSizeIterator + FusedIterator + Clone
@@ -565,12 +726,36 @@ impl Data {
     }
 
     #[inline]
+    fn sorted_by<'a, T, F>(
+        &'a self,
+        array: &'a [AllocationId],
+        min: Option<T>,
+        max: Option<T>,
+        callback: F,
+    ) -> &'a [AllocationId]
+    where
+        T: Ord + 'a,
+        F: Fn(&'a Allocation) -> &T,
+    {
+        if min.is_none() && max.is_none() {
+            return array;
+        }
+
+        let range = binary_search_range(array, min, max, move |&id| {
+            callback(&self.allocations[id.raw() as usize])
+        });
+        &array[range]
+    }
+
+
+    #[inline]
     pub fn allocations_with_id(&self) -> impl Iterator<Item = (AllocationId, &Allocation)> {
         self.allocations
             .iter()
             .enumerate()
             .map(|(index, allocation)| (AllocationId::new(index as _), allocation))
     }
+
 
     pub fn operation_ids(&self) -> &[OperationId] {
         &self.operations
@@ -604,6 +789,7 @@ impl Data {
             }
         })
     }
+
 
     #[inline]
     pub fn initial_timestamp(&self) -> Timestamp {
@@ -655,9 +841,13 @@ impl Data {
         &self.frames[id]
     }
 
+
     pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
         &self.allocations[id.raw() as usize]
     }
+
+
+
 
     pub fn get_backtrace(
         &self,
@@ -668,6 +858,7 @@ impl Data {
             .rev()
             .map(move |&frame_id| (frame_id, &self.frames[frame_id]))
     }
+
 
     pub fn all_backtraces(
         &self,
@@ -702,7 +893,301 @@ impl Data {
         })
     }
 
+    pub fn raw_tree(&self) -> Tree<CodePointer, FrameId> {
+        let mut tree = Tree::new();
+        for (allocation_id, allocation) in self.allocations_with_id() {
+            if allocation.was_deallocated() {
+                continue;
+            }
+
+            tree.add_allocation(
+                allocation,
+                allocation_id,
+                self.get_non_inline_backtrace(allocation.backtrace)
+                    .map(|(frame_id, frame)| (frame.address(), frame_id)),
+            );
+        }
+
+        tree
+    }
+
+    pub fn tree_by_source<F>(&self, filter: F) -> Tree<SourceKey, FrameId>
+    where
+        F: Fn(AllocationId, &Allocation) -> bool,
+    {
+        let mut tree = Tree::new();
+        for (allocation_id, allocation) in self.allocations_with_id() {
+            if !filter(allocation_id, allocation) {
+                continue;
+            }
+
+            tree.add_allocation(
+                allocation,
+                allocation_id,
+                self.get_backtrace(allocation.backtrace)
+                    .map(|(frame_id, frame)| {
+                        let key = match (
+                            frame.source(),
+                            frame.line(),
+                            frame.function().or(frame.raw_function()),
+                        ) {
+                            (Some(source), Some(line), _) => SourceKey::Location(source, line),
+                            (_, _, Some(function)) => SourceKey::Function(function),
+                            _ => SourceKey::Address(frame.address()),
+                        };
+
+                        (key, frame_id)
+                    }),
+            );
+        }
+
+        tree
+    }
+
+    pub fn dump_tree(&self, tree: &Tree<SourceKey, FrameId>) -> Vec<Vec<String>> {
+        dump_tree(tree, self.initial_timestamp, |&frame_id| {
+            let frame = &self.frames[frame_id];
+            if let Some(function) = frame.any_function() {
+                let function = self.interner.resolve(function).unwrap();
+                if let (Some(source), Some(line)) = (frame.source(), frame.line()) {
+                    let source = self.interner.resolve(source).unwrap();
+                    let filename = &source[source.rfind("/").map(|index| index + 1).unwrap_or(0)..];
+                    format!("{} [{}:{}]", function, filename, line)
+                } else {
+                    function.to_string()
+                }
+            } else if let Some(library) = frame.library() {
+                format!(
+                    "{} [{}]",
+                    frame.address(),
+                    self.interner.resolve(library).unwrap()
+                )
+            } else {
+                format!("{}", frame.address())
+            }
+        })
+    }
 
 
+    pub fn get_dynamic_constants(&self) -> BTreeMap<String, BTreeMap<u32, CountAndSize>> {
+        self.collate_allocations(|frame| {
+            let raw_function = match frame.raw_function() {
+                Some(raw_function) => raw_function,
+                None => return false,
+            };
 
+            let raw_function = self.interner().resolve(raw_function).unwrap();
+            raw_function.contains("__static_initialization_and_destruction_0")
+                && raw_function.contains(".constprop")
+        })
+    }
+
+    pub fn get_dynamic_constants_ascii_tree(&self) -> String {
+        let constants = self.get_dynamic_constants();
+        self.collation_to_ascii_tree(constants)
+    }
+
+    pub fn get_dynamic_statics(&self) -> BTreeMap<String, BTreeMap<u32, CountAndSize>> {
+        self.collate_allocations(|frame| {
+            let raw_function = match frame.raw_function() {
+                Some(raw_function) => raw_function,
+                None => return false,
+            };
+
+            let raw_function = self.interner().resolve(raw_function).unwrap();
+            raw_function.contains("__static_initialization_and_destruction_0")
+                && !raw_function.contains(".constprop")
+        })
+    }
+
+    pub fn get_dynamic_statics_ascii_tree(&self) -> String {
+        let constants = self.get_dynamic_statics();
+        self.collation_to_ascii_tree(constants)
+    }
+
+    fn collate_allocations<F>(&self, filter: F) -> BTreeMap<String, BTreeMap<u32, CountAndSize>>
+    where
+        F: Fn(&Frame) -> bool,
+    {
+        let mut backtrace_to_src = HashMap::new();
+        for (backtrace_id, frames) in self.all_backtraces() {
+            for (_, frame) in frames {
+                if !filter(frame) {
+                    continue;
+                }
+
+                let source = match frame.source() {
+                    Some(source) => source,
+                    None => continue,
+                };
+
+                let line = match frame.line() {
+                    Some(line) => line,
+                    None => continue,
+                };
+
+                let mut source: Cow<str> = self.interner().resolve(source).unwrap().into();
+
+                // We need this so that we can properly collapse the paths to the same file.
+                const DISTCC_PATTERN: &str = "/distccd_";
+                if let Some(index) = source.find(DISTCC_PATTERN) {
+                    if source[index..]
+                        .chars().nth(DISTCC_PATTERN.len() + 6)
+                        == Some('/')
+                    {
+                        source = format!(
+                            "{}/distccd_XXXXXX{}",
+                            &source[..index],
+                            &source[index + DISTCC_PATTERN.len() + 6..]
+                        )
+                        .into();
+                    }
+                }
+
+                const DISTCC_STANDARD_PREFIX: &str = "/dev/shm/distcc/distccd_XXXXXX";
+                if source.starts_with(DISTCC_STANDARD_PREFIX) {
+                    source = source[DISTCC_STANDARD_PREFIX.len()..].to_string().into();
+                }
+
+                backtrace_to_src.insert(backtrace_id, (source, line));
+                break;
+            }
+        }
+
+        let mut per_file = HashMap::new();
+        for allocation in self.unsorted_allocations() {
+            if allocation.was_deallocated() {
+                continue;
+            }
+
+            let src = match backtrace_to_src.get(&allocation.backtrace).cloned() {
+                Some(src) => src,
+                None => continue,
+            };
+
+            let (source, line) = src;
+            let per_line = per_file.entry(source).or_insert_with(BTreeMap::new);
+            let stats = per_line
+                .entry(line)
+                .or_insert(CountAndSize { count: 0, size: 0 });
+            stats.count += 1;
+            stats.size += allocation.usable_size();
+        }
+
+        per_file
+            .into_iter()
+            .map(|(key_id, value)| {
+                let key = key_id.into_owned();
+                (key, value)
+            })
+            .collect()
+    }
+
+    fn collation_to_ascii_tree(
+        &self,
+        collation: BTreeMap<String, BTreeMap<u32, CountAndSize>>,
+    ) -> String {
+        let mut total_count = 0;
+        let mut total_size = 0;
+        let mut row_count = 0;
+        let mut collation: Vec<_> = collation
+            .into_iter()
+            .map(|(source, per_line)| {
+                let mut whole_file_count = 0;
+                let mut whole_file_size = 0;
+                for entry in per_line.values() {
+                    whole_file_count += entry.count;
+                    whole_file_size += entry.size;
+                }
+                total_count += whole_file_count;
+                total_size += whole_file_size;
+                row_count = per_line.len() + 1;
+                (whole_file_size, whole_file_count, source, per_line)
+            })
+            .collect();
+
+        collation.sort_by(|a, b| b.0.cmp(&a.0));
+
+        let mut table = Vec::with_capacity(row_count);
+        table.push(vec![
+            "SIZE".to_owned(),
+            "COUNT".to_owned(),
+            "SOURCE".to_owned(),
+        ]);
+
+        table.push(vec![
+            format!("{}", ReadableSize(total_size)),
+            format!("{}", total_count),
+            "▒".to_owned(),
+        ]);
+
+        let mut sorted_per_line = Vec::new();
+        let tree_count = collation.len();
+        for (index, (whole_file_size, whole_file_count, source, per_line)) in
+            collation.into_iter().enumerate()
+        {
+            let is_last_per_file = index + 1 == tree_count;
+            let filename = &source[source.rfind("/").map(|index| index + 1).unwrap_or(0)..];
+
+            if per_line.len() == 1 {
+                let line = per_line.into_iter().next().unwrap().0;
+                table.push(vec![
+                    format!("{}", ReadableSize(whole_file_size)),
+                    format!("{}", whole_file_count),
+                    format!(
+                        "{}─ {}:{} [{}]",
+                        if is_last_per_file { ' ' } else { '|' },
+                        filename,
+                        line,
+                        source
+                    ),
+                ]);
+                continue;
+            }
+
+            table.push(vec![
+                format!("{}", ReadableSize(whole_file_size)),
+                format!("{}", whole_file_count),
+                format!(
+                    "{}─ {} [{}]",
+                    if is_last_per_file { '└' } else { '├' },
+                    filename,
+                    source
+                ),
+            ]);
+
+            sorted_per_line.extend(per_line.into_iter());
+            sorted_per_line.sort_by(|a, b| (b.1).size.cmp(&(a.1).size));
+
+            let subtree_count = sorted_per_line.len();
+            for (index, (line, entry)) in sorted_per_line.drain(..).enumerate() {
+                let is_last_per_line = index + 1 == subtree_count;
+                table.push(vec![
+                    format!("{}", ReadableSize(entry.size)),
+                    format!("{}", entry.count),
+                    format!(
+                        "{} {}─ {}:{}",
+                        if is_last_per_file { ' ' } else { '|' },
+                        if is_last_per_line { '└' } else { '├' },
+                        filename,
+                        line
+                    ),
+                ]);
+            }
+        }
+
+        table_to_string(&table)
+    }
+}
+
+impl AllocationChain {
+    pub fn lifetime(&self, data: &Data) -> Option<Timestamp> {
+        Some(
+            data.get_allocation(self.last)
+                .deallocation
+                .as_ref()
+                .map(|deallocation| deallocation.timestamp)?
+                - data.get_allocation(self.first).timestamp,
+        )
+    }
 }

@@ -410,7 +410,9 @@ fn analyze(name: &str, path: impl AsRef<Path>) -> Analysis {
     let mut found = false;
     while start.elapsed() < Duration::from_secs(20) {
         thread::sleep(Duration::from_millis(100));
-        if let Ok(response) = attohttpc::get(format!("http://localhost:{}/list", port)).send() {
+        if let Ok(response) = attohttpc::get(format!("http://localhost:{}/list", port))
+            .send()
+        {
             assert_eq!(response.status(), attohttpc::StatusCode::OK);
             assert_eq!(
                 *response
@@ -578,7 +580,9 @@ fn map_to_target(
         .collect();
 
     if let Some(runner) = std::env::var_os("MEMORY_PROFILER_TEST_RUNNER") {
-        args = std::iter::once(executable).chain(args).collect();
+        args = std::iter::once(executable)
+            .chain(args)
+            .collect();
         executable = runner;
         if let Some(index) = envs.iter().position(|(key, _)| key == "LD_PRELOAD") {
             let (_, value) = envs.remove(index);
@@ -1807,8 +1811,21 @@ fn check_allocations_basic_program(name: &str, path: &Path) {
     assert_eq!(a4.thread, a5.thread);
 
     assert_eq!(
-        a0.backtrace.iter().rev().nth(1).unwrap().line.unwrap() + 1,
-        a1.backtrace.iter().rev().nth(1).unwrap().line.unwrap()
+        a0.backtrace
+            .iter()
+            .rev()
+            .nth(1)
+            .unwrap()
+            .line
+            .unwrap()
+            + 1,
+        a1.backtrace
+            .iter()
+            .rev()
+            .nth(1)
+            .unwrap()
+            .line
+            .unwrap()
     );
 
     assert_eq!(a0.chain_length, 1);

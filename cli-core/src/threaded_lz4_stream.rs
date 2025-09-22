@@ -192,3 +192,4 @@ impl<F: io::Read + Send> io::Read for Lz4Reader<F> {
         self.read_exact_slow(buf)
     }
 }
+
