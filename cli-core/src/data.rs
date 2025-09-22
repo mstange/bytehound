@@ -1,5 +1,4 @@
 use std::fmt;
-use std::iter::FusedIterator;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
 use std::sync::Arc;
@@ -311,40 +310,7 @@ pub enum Operation<'a> {
     },
 }
 
-#[allow(clippy::items_after_test_module)]
-pub trait SliceLikeIterator:
-    DoubleEndedIterator + ExactSizeIterator + FusedIterator + Clone
-{
-}
-
-impl<T> SliceLikeIterator for T where
-    T: DoubleEndedIterator + ExactSizeIterator + FusedIterator + Clone
-{
-}
-
 impl Data {
-    #[inline]
-    pub fn interner(&self) -> &StringInterner {
-        &self.interner
-    }
-
-    #[inline]
-    pub fn unsorted_allocations(&self) -> impl SliceLikeIterator<Item = &Allocation> {
-        self.allocations.iter()
-    }
-
-    #[inline]
-    pub fn allocations_with_id(&self) -> impl Iterator<Item = (AllocationId, &Allocation)> {
-        self.allocations
-            .iter()
-            .enumerate()
-            .map(|(index, allocation)| (AllocationId::new(index as _), allocation))
-    }
-
-    pub fn operation_ids(&self) -> &[OperationId] {
-        &self.operations
-    }
-
     #[inline]
     pub fn operations<'a>(&'a self) -> impl Iterator<Item = Operation<'a>> + 'a {
         self.operations.iter().map(move |op| {
@@ -375,43 +341,13 @@ impl Data {
     }
 
     #[inline]
-    pub fn initial_timestamp(&self) -> Timestamp {
-        self.initial_timestamp
-    }
-
-    #[inline]
-    pub fn last_timestamp(&self) -> Timestamp {
-        self.last_timestamp
-    }
-
-    #[inline]
-    pub fn pointer_size(&self) -> u64 {
-        self.pointer_size
-    }
-
-    #[inline]
     pub fn executable(&self) -> &str {
         &self.executable
     }
 
     #[inline]
-    pub fn cmdline(&self) -> Vec<String> {
-        self.cmdline.split("\0").map(|arg| arg.to_owned()).collect()
-    }
-
-    #[inline]
     pub fn architecture(&self) -> &str {
         &self.architecture
-    }
-
-    #[inline]
-    pub fn id(&self) -> DataId {
-        self.id
-    }
-
-    #[inline]
-    pub fn unique_backtrace_count(&self) -> usize {
-        self.backtraces.len()
     }
 
     #[inline]
@@ -422,53 +358,6 @@ impl Data {
 
     pub fn get_frame(&self, id: FrameId) -> CodePointer {
         self.frames[id]
-    }
-
-    pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
-        &self.allocations[id.raw() as usize]
-    }
-
-    pub fn get_backtrace(
-        &self,
-        id: BacktraceId,
-    ) -> impl SliceLikeIterator<Item = (FrameId, CodePointer)> + use<'_> {
-        self.get_frame_ids(id)
-            .iter()
-            .rev()
-            .map(move |&frame_id| (frame_id, self.frames[frame_id]))
-    }
-
-    pub fn all_backtraces(
-        &self,
-    ) -> impl SliceLikeIterator<
-        Item = (
-            BacktraceId,
-            impl SliceLikeIterator<Item = (FrameId, CodePointer)> + use<'_>,
-        ),
-    > + use<'_> {
-        (0..self.backtraces.len()).map(move |id| {
-            let id = BacktraceId::new(id as _);
-            (id, self.get_backtrace(id))
-        })
-    }
-
-    pub fn get_non_inline_backtrace(
-        &self,
-        id: BacktraceId,
-    ) -> impl FusedIterator<Item = (FrameId, CodePointer)> + DoubleEndedIterator + use<'_> {
-        let mut last_address = None;
-        self.get_backtrace(id).filter_map(move |(frame_id, frame)| {
-            let ok = last_address
-                .map(|last_address| last_address != frame)
-                .unwrap_or(true);
-            last_address = Some(frame);
-
-            if ok {
-                Some((frame_id, frame))
-            } else {
-                None
-            }
-        })
     }
 }
 
