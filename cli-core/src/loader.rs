@@ -40,7 +40,6 @@ pub struct AddressMapping {
     pub size: u64,
 }
 
-
 pub struct Loader {
     id: DataId,
     header: HeaderBody,
@@ -1248,7 +1247,15 @@ impl Loader {
                 // For Firefox Profiler export, we only need the raw address
                 let frame = Frame::new_unknown(CodePointer::new(address));
                 // Ignore all symbolication data: library, raw_function, function, source, line, column, is_inline
-                let _ = (library, raw_function, function, source, line, column, is_inline);
+                let _ = (
+                    library,
+                    raw_function,
+                    function,
+                    source,
+                    line,
+                    column,
+                    is_inline,
+                );
                 self.frames.push(frame);
             }
             Event::DecodedBacktrace { frames } => {

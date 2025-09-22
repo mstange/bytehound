@@ -9,10 +9,7 @@ pub struct Frame {
 impl Frame {
     #[inline]
     pub fn new_unknown(address: CodePointer) -> Frame {
-        Frame {
-            address,
-            count: 0,
-        }
+        Frame { address, count: 0 }
     }
 
     #[inline]

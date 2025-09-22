@@ -319,10 +319,7 @@ impl<'a> FxprofExporter<'a> {
 
     fn resolve_frame_handle(&mut self, frame: &Frame) -> FrameHandle {
         let address = frame.address();
-        if let Some(&handle) = self
-            .frame_address_to_frame_handle
-            .get(&address)
-        {
+        if let Some(&handle) = self.frame_address_to_frame_handle.get(&address) {
             return handle;
         }
 
