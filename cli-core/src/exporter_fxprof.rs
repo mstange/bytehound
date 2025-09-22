@@ -10,12 +10,12 @@ use fxprof_processed_profile::{
     LibraryInfo, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval, StackHandle,
     ThreadHandle, Timestamp,
 };
+use nwind::BinaryData;
 use rand::rngs::ThreadRng;
 use uuid::Uuid;
 
 use super::{
     Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Frame, Operation,
-    StringId,
 };
 use crate::data::Deallocation;
 
@@ -27,7 +27,6 @@ pub struct FxprofExporter<'a> {
     placeholder_dealloc_stack: StackHandle,
     backtrace_to_stack_handle: HashMap<BacktraceId, StackHandle>,
     frame_address_to_frame_handle: HashMap<(CodePointer, usize), FrameHandle>,
-    lib_name_to_lib_handle: HashMap<Option<StringId>, LibraryHandle>,
 
     memory_counter: CounterHandle,
     alloc_count_since_last_counter_sample: u32,
@@ -131,7 +130,7 @@ impl<'a> FxprofExporter<'a> {
             None => None,
         };
 
-        Self {
+        let mut exporter = Self {
             profile,
             process,
             thread,
@@ -139,7 +138,6 @@ impl<'a> FxprofExporter<'a> {
             root_stack,
             backtrace_to_stack_handle: HashMap::new(),
             frame_address_to_frame_handle: HashMap::new(),
-            lib_name_to_lib_handle: HashMap::new(),
 
             memory_counter,
             alloc_count_since_last_counter_sample: 0,
@@ -150,6 +148,64 @@ impl<'a> FxprofExporter<'a> {
             bernoulli_filter,
 
             data,
+        };
+
+        // NEW: Process all libraries immediately during initialization
+        exporter.initialize_all_libraries();
+        exporter
+    }
+
+    fn initialize_all_libraries(&mut self) {
+        // Iterate through all known binaries and create library entries
+        for (library_path, binary_data) in &self.data.binaries {
+            let lib_handle = self.create_library_from_binary_data(library_path, binary_data);
+            self.add_all_mappings_for_library(library_path, lib_handle);
+        }
+    }
+
+    fn create_library_from_binary_data(&mut self, library_path: &str, binary_data: &BinaryData) -> LibraryHandle {
+        let name_str = get_basename(library_path);
+
+        let debug_id = binary_data
+            .build_id()
+            .map(|build_id| DebugId::from_identifier(build_id, true))
+            .unwrap_or_else(DebugId::nil);
+
+        let code_id = binary_data
+            .build_id()
+            .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
+
+        let lib_handle = self.profile.add_lib(LibraryInfo {
+            name: name_str.to_string(),
+            debug_name: name_str.to_string(),
+            path: library_path.to_string(),
+            debug_path: library_path.to_string(),
+            debug_id,
+            code_id,
+            arch: Some(self.data.architecture.clone()),
+        });
+
+        lib_handle
+    }
+
+    fn add_all_mappings_for_library(&mut self, library_path: &str, lib_handle: LibraryHandle) {
+        // Find all memory mappings for this library
+        for region in self.data.address_space_maps.values() {
+            if region.name == library_path {
+                // Get the address range for this region
+                let start_addr = region.start;
+                let end_addr = region.end;
+
+                // Add mapping: start_avma, end_avma, relative_address_at_start
+                // For now, assume relative_address_at_start is 0 (maps to beginning of library)
+                self.profile.add_lib_mapping(
+                    self.process,
+                    lib_handle,
+                    start_addr,
+                    end_addr,
+                    0, // relative_address_at_start - assuming maps to library start
+                );
+            }
         }
     }
 
@@ -274,9 +330,8 @@ impl<'a> FxprofExporter<'a> {
             return handle;
         }
 
-        let _lib_handle = self.resolve_library(frame.library());
-
-        let frame = self.profile.handle_for_frame_with_address(
+        // No more per-frame library resolution - libraries are initialized upfront
+        let frame_handle = self.profile.handle_for_frame_with_address(
             self.thread,
             FrameAddress::InstructionPointer(address.raw()),
             CategoryHandle::OTHER,
@@ -284,87 +339,11 @@ impl<'a> FxprofExporter<'a> {
         );
 
         self.frame_address_to_frame_handle
-            .insert((address, inline_depth), frame);
+            .insert((address, inline_depth), frame_handle);
 
-        frame
+        frame_handle
     }
 
-    fn resolve_library(&mut self, library_path_string_id: Option<StringId>) -> LibraryHandle {
-        // First, check if we already have this symbol
-        if let Some(&handle) = self.lib_name_to_lib_handle.get(&library_path_string_id) {
-            return handle;
-        }
-
-        // We need to create it - get the name without borrowing self
-        let path_str = match library_path_string_id {
-            Some(string_id) => self.data.interner().resolve(string_id).unwrap(),
-            None => "<unknown>",
-        };
-        let name_str = get_basename(path_str);
-
-        // Try to find real library information from loader data
-        let binary_data = self.data.binaries.get(path_str);
-
-        let (debug_id, code_id, arch) = if let Some(binary_data) = binary_data {
-            // Found real binary data - extract accurate information
-            let debug_id = binary_data
-                .build_id()
-                .map(|build_id| DebugId::from_identifier(build_id, true))
-                .unwrap_or_else(DebugId::nil);
-
-            let code_id = binary_data
-                .build_id()
-                .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
-
-            // Get architecture from the binary data if available
-            let arch = Some(self.data.architecture.clone());
-
-            (debug_id, code_id, arch)
-        } else {
-            // Fallback to placeholder values
-            (DebugId::nil(), None, None)
-        };
-
-        let lib = self.profile.add_lib(LibraryInfo {
-            name: name_str.to_string(),
-            debug_name: name_str.to_string(),
-            path: path_str.to_string(),
-            debug_path: path_str.to_string(),
-            debug_id,
-            code_id,
-            arch,
-        });
-
-        // Store lib handle for mapping addition
-        self.lib_name_to_lib_handle
-            .insert(library_path_string_id, lib);
-
-        // Add library mappings immediately (now that self is not borrowed)
-        self.add_library_mappings(path_str, lib);
-
-        lib
-    }
-
-    fn add_library_mappings(&mut self, library_name: &str, lib_handle: LibraryHandle) {
-        // Find all memory mappings for this library
-        for region in self.data.address_space_maps.values() {
-            if region.name == library_name {
-                // Get the address range for this region
-                let start_addr = region.start;
-                let end_addr = region.end;
-
-                // Add mapping: start_avma, end_avma, relative_address_at_start
-                // For now, assume relative_address_at_start is 0 (maps to beginning of library)
-                self.profile.add_lib_mapping(
-                    self.process,
-                    lib_handle,
-                    start_addr,
-                    end_addr,
-                    0, // relative_address_at_start - assuming maps to library start
-                );
-            }
-        }
-    }
 
     fn finish(&mut self) {
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
