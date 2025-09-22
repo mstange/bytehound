@@ -10,16 +10,13 @@ use std::time::Instant;
 
 use ahash::AHashMap as HashMap;
 use ahash::AHashSet as HashSet;
-use byteorder::{BigEndian, ByteOrder, LittleEndian};
 use nwind::proc_maps::parse as parse_maps;
 use nwind::proc_maps::Region;
 use nwind::{arch, AddressSpace, BinaryData, DebugInfoIndex, IAddressSpace};
 use rayon::prelude::*;
 use std::collections::hash_map;
 
-use common::event::{
-    self, AllocBody, Event, FramesInvalidated, HeaderBody, HEADER_FLAG_IS_LITTLE_ENDIAN,
-};
+use common::event::{self, AllocBody, Event, FramesInvalidated, HeaderBody};
 use fast_range_map::RangeMap;
 
 use crate::data::{
@@ -57,7 +54,6 @@ pub struct Loader {
     operations: Vec<(Timestamp, OperationId)>,
     allocations: Vec<Allocation>,
     allocation_map: HashMap<(u64, u64), AllocationId>,
-    allocation_range_map: RangeMap<AllocationId>,
     allocation_range_map_dirty: bool,
     allocations_by_backtrace: HashMap<BacktraceId, Vec<AllocationId>>,
     frames: Vec<CodePointer>,
@@ -73,7 +69,6 @@ pub struct Loader {
     symbol_new_range: Range<u64>,
     marker: u32,
     timestamp_to_wall_clock: u64,
-    is_little_endian: bool,
     maximum_backtrace_depth: u32,
     previous_backtrace_on_thread: HashMap<u32, Vec<u64>>,
     string_id_map: HashMap<u32, StringId>,
@@ -84,24 +79,6 @@ pub struct Loader {
     delta_list_for_map: HashMap<MapId, Vec<(Timestamp, UsageDelta)>>,
     last_usage_for_region: HashMap<(MapId, usize), MapUsage>,
     freshly_mmaped: HashSet<MapId>,
-}
-
-trait PointerSize: Into<u64> {
-    fn read<E: ByteOrder>(slice: &[u8]) -> Self;
-}
-
-impl PointerSize for u32 {
-    #[inline]
-    fn read<E: ByteOrder>(slice: &[u8]) -> Self {
-        E::read_u32(slice)
-    }
-}
-
-impl PointerSize for u64 {
-    #[inline]
-    fn read<E: ByteOrder>(slice: &[u8]) -> Self {
-        E::read_u64(slice)
-    }
 }
 
 fn get_basename(path: &str) -> &str {
@@ -136,7 +113,7 @@ impl Loader {
             _ => panic!("Unknown architecture: {}", header.arch),
         };
 
-        let flags = header.flags;
+        let _flags = header.flags;
         let timestamp = header.timestamp;
         let wall_clock_secs = header.wall_clock_secs;
         let wall_clock_nsecs = header.wall_clock_nsecs;
@@ -159,7 +136,6 @@ impl Loader {
             operations: Vec::with_capacity(100000),
             allocations: Vec::with_capacity(100000),
             allocation_map: Default::default(),
-            allocation_range_map: RangeMap::new(),
             allocation_range_map_dirty: true,
             allocations_by_backtrace: Default::default(),
             frames: Default::default(),
@@ -175,7 +151,6 @@ impl Loader {
             symbol_new_range: -1_i64 as u64..0,
             marker: 0,
             timestamp_to_wall_clock: 0,
-            is_little_endian: (flags & HEADER_FLAG_IS_LITTLE_ENDIAN) != 0,
             maximum_backtrace_depth: 0,
             previous_backtrace_on_thread: Default::default(),
             string_id_map: Default::default(),
@@ -486,41 +461,6 @@ impl Loader {
             .entry(backtrace_id)
             .or_default();
         Some(backtrace_id)
-    }
-
-    fn scan<P: PointerSize, B: ByteOrder>(&self, base_address: u64, data: &[u8]) {
-        assert_eq!(data.len() % mem::size_of::<P>(), 0);
-        for (index, subslice) in data.chunks_exact(mem::size_of::<P>()).enumerate() {
-            let value: u64 = P::read::<B>(subslice).into();
-            let allocation_id = match self.shared_ptr_allocations.get(&value) {
-                Some(&value) => value,
-                None => continue,
-            };
-
-            let container_address = base_address + (mem::size_of::<P>() * index) as u64;
-
-            if let Some(&container_allocation_id) =
-                self.allocation_range_map.get_value(container_address)
-            {
-                let allocation: &Allocation = &self.allocations[allocation_id.raw() as usize];
-                let container_allocation =
-                    &self.allocations[container_allocation_id.raw() as usize];
-                assert!(!allocation.was_deallocated());
-                assert!(!container_allocation.was_deallocated());
-
-                trace!(
-                    "Found an instance of shared pointer #{} (0x{:016X}) at 0x{:016X} (0x{:016X} + {}, allocation #{})",
-                    allocation_id.raw(),
-                    value,
-                    container_address,
-                    base_address,
-                    mem::size_of::< P >() * index,
-                    container_allocation_id.raw()
-                );
-
-                // TODO
-            }
-        }
     }
 
     fn reload_address_space(&mut self) {
@@ -1367,10 +1307,10 @@ impl Loader {
                 self.handle_free(id, timestamp, pointer, backtrace, thread);
             }
             Event::MemoryMap { .. } => {
-                // Not used anymore.
+                // Deprecated - no longer used
             }
             Event::MemoryUnmap { .. } => {
-                // Not used anymore.
+                // Deprecated - no longer used
             }
             Event::Mallopt {
                 timestamp,
@@ -1406,46 +1346,8 @@ impl Loader {
             Event::Marker { value } => {
                 self.marker = value;
             }
-            Event::MemoryDump {
-                address,
-                length,
-                data,
-            } => {
-                if true {
-                    // TODO
-                    return;
-                }
-
-                if self.allocation_range_map_dirty {
-                    let mut allocations: Vec<(Range<u64>, AllocationId)> =
-                        Vec::with_capacity(self.allocations.len());
-                    for (allocation_id, allocation) in self.allocations.iter().enumerate() {
-                        let allocation_id = AllocationId::new(allocation_id as _);
-                        if allocation.was_deallocated() {
-                            continue;
-                        }
-
-                        allocations.push((
-                            allocation.pointer..allocation.pointer + allocation.size,
-                            allocation_id,
-                        ));
-                    }
-
-                    let count = allocations.len();
-                    self.allocation_range_map = RangeMap::from_vec(allocations);
-                    self.allocation_range_map_dirty = false;
-                    assert_eq!(count, self.allocation_range_map.len());
-                }
-
-                let length = length as usize;
-                assert_eq!(data.len(), length);
-                match (self.header.pointer_size, self.is_little_endian) {
-                    (4, false) => self.scan::<u32, BigEndian>(address, &data),
-                    (4, true) => self.scan::<u32, LittleEndian>(address, &data),
-                    (8, false) => self.scan::<u64, BigEndian>(address, &data),
-                    (8, true) => self.scan::<u64, LittleEndian>(address, &data),
-                    _ => unreachable!(),
-                }
+            Event::MemoryDump { .. } => {
+                // Memory scanning for shared pointers - disabled and not needed for export_as_fxprof
             }
             Event::GroupStatistics {
                 backtrace,

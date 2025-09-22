@@ -493,10 +493,3 @@ pub struct Mallopt {
     pub value: i32,
     pub result: i32,
 }
-
-#[derive(Debug)]
-#[allow(dead_code)]
-pub struct CountAndSize {
-    pub count: u64,
-    pub size: u64,
-}
