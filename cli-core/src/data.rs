@@ -9,7 +9,6 @@ use fast_range_map::RangeMap;
 use nwind::proc_maps::Region;
 use nwind::BinaryData;
 
-
 pub use common::event::DataId;
 pub use common::event::RegionFlags;
 pub use common::Timestamp;
@@ -242,255 +241,6 @@ impl Default for GroupStatistics {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
-pub struct MapSource {
-    // This is the time when `mmap`/`munmap` was accually called.
-    pub timestamp: Timestamp,
-    pub backtrace: BacktraceId,
-    pub thread: ThreadId,
-}
-
-#[derive(Clone, Debug)]
-pub struct MapRegionDeallocationSource {
-    pub address: u64,
-    pub length: u64,
-    pub source: MapSource,
-}
-
-#[derive(Clone, Debug)]
-pub struct MapRegionDeallocation {
-    // This is the time when smaps were read.
-    pub timestamp: Timestamp,
-    pub sources: smallvec::SmallVec<[MapRegionDeallocationSource; 1]>,
-}
-
-#[derive(Clone, Debug)]
-pub struct MapDeallocation {
-    pub timestamp: Timestamp,
-    pub source: Option<MapSource>,
-}
-
-#[derive(
-    Copy,
-    Clone,
-    PartialEq,
-    Eq,
-    derive_more::Add,
-    derive_more::Sub,
-    derive_more::Neg,
-    derive_more::AddAssign,
-    Default,
-    Debug,
-)]
-pub struct UsageDelta {
-    pub address_space: i64,
-    pub anonymous: i64,
-    pub shared_clean: i64,
-    pub shared_dirty: i64,
-    pub private_clean: i64,
-    pub private_dirty: i64,
-    pub swap: i64,
-}
-
-impl UsageDelta {
-    pub fn rss(&self) -> i64 {
-        self.shared_clean + self.shared_dirty + self.private_clean + self.private_dirty
-    }
-
-    pub fn clean(&self) -> i64 {
-        self.shared_clean + self.private_clean
-    }
-
-    pub fn dirty(&self) -> i64 {
-        self.shared_dirty + self.private_dirty
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct MapUsage {
-    // This is the time when smaps were read.
-    pub timestamp: Timestamp,
-    pub address_space: u64,
-    pub anonymous: u64,
-    pub shared_clean: u64,
-    pub shared_dirty: u64,
-    pub private_clean: u64,
-    pub private_dirty: u64,
-    pub swap: u64,
-}
-
-impl MapUsage {
-    pub fn rss(&self) -> u64 {
-        self.shared_clean + self.shared_dirty + self.private_clean + self.private_dirty
-    }
-}
-
-#[derive(Debug)]
-pub struct MapRegion {
-    // This is the time when smaps were read.
-    pub timestamp: Timestamp,
-    pub pointer: DataPointer,
-    pub size: u64,
-    pub flags: RegionFlags,
-    pub file_offset: u64,
-    pub inode: u64,
-    pub major: u32,
-    pub minor: u32,
-    pub name: Box<str>,
-    pub deallocation: Option<MapRegionDeallocation>,
-}
-
-#[derive(Debug)]
-pub struct Map {
-    pub id: MapId,
-    pub timestamp: Timestamp,
-    pub source: Option<MapSource>,
-    pub regions: smallvec::SmallVec<[MapRegion; 1]>,
-    // This is only `Some` when the whole map was deallocated.
-    // It contains the very last deallocation.
-    pub deallocation: Option<MapDeallocation>,
-    pub usage_history: Vec<MapUsage>,
-    pub pointer: DataPointer,
-    pub size: u64,
-    pub flags: RegionFlags,
-    pub name: Box<str>,
-    pub peak_rss: u64,
-}
-
-impl Map {
-    pub fn is_from_bytehound(&self) -> bool {
-        &*self.name == "[anon:bytehound]"
-    }
-
-    #[inline]
-    pub fn try_match_allocation(&self, allocation: &Allocation) -> bool {
-        let map_timestamp = self
-            .source
-            .as_ref()
-            .map(|source| source.timestamp)
-            .unwrap_or(self.timestamp);
-        let map_timestamp_end = self.deallocation.as_ref().map(|deallocation| {
-            deallocation
-                .source
-                .as_ref()
-                .map(|source| source.timestamp)
-                .unwrap_or(deallocation.timestamp)
-        });
-
-        if !crate::util::overlaps(
-            allocation.pointer..allocation.pointer + allocation.size,
-            self.pointer..self.pointer + self.size,
-        ) {
-            return false;
-        }
-
-        if allocation.timestamp < map_timestamp
-            || map_timestamp_end
-                .map(|map_timestamp_end| allocation.timestamp >= map_timestamp_end)
-                .unwrap_or(false)
-        {
-            return false;
-        }
-
-        if self.regions.len() > 1 {
-            for region in &self.regions {
-                if let Some(deallocation) = region.deallocation.as_ref() {
-                    for source in &deallocation.sources {
-                        if source.address <= allocation.pointer
-                            && source.address + source.length
-                                >= allocation.pointer + allocation.size
-                        {
-                            if allocation.timestamp >= source.source.timestamp {
-                                return false;
-                            }
-
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        true
-    }
-}
-
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct MapId(pub u64);
-
-impl MapId {
-    pub fn raw(self) -> u64 {
-        self.0
-    }
-}
-
-macro_rules! enum_primitive {
-    (#[$($attr:tt)*] pub enum $name:ident {
-        $other_name:ident( $primitive:ty ),
-        $($variant:ident = $value:expr),*
-    }) => {
-        #[$($attr)+]
-        pub enum $name {
-            $($variant,)*
-            $other_name( $primitive )
-        }
-
-        impl $name {
-            pub fn raw( &self ) -> $primitive {
-                match *self {
-                    $name::$other_name( value ) => value,
-                    $(
-                        $name::$variant => $value
-                    ),*
-                }
-            }
-        }
-
-        impl From< $primitive > for $name {
-            fn from( value: $primitive ) -> Self {
-                $(
-                    if value == $value {
-                        return $name::$variant;
-                    };
-                )*
-
-                $name::$other_name( value )
-            }
-        }
-
-        impl From< $name > for $primitive {
-            fn from( value: $name ) -> Self {
-                value.raw()
-            }
-        }
-    };
-}
-
-enum_primitive! {
-    #[derive(Debug)]
-    pub enum MalloptKind {
-        Other( i32 ),
-        TrimThreshold   = -1,
-        TopPad          = -2,
-        MmapThreshold   = -3,
-        MmapMax         = -4,
-        CheckAction     = -5,
-        Perturb         = -6,
-        ArenaTest       = -7,
-        ArenaMax        = -8
-    }
-}
-
-#[derive(Debug)]
-pub struct Mallopt {
-    pub timestamp: Timestamp,
-    pub backtrace: BacktraceId,
-    pub thread: ThreadId,
-    pub kind: MalloptKind,
-    pub value: i32,
-    pub result: i32,
-}
-
 impl Allocation {
     #[inline]
     pub fn was_deallocated(&self) -> bool {
@@ -559,12 +309,6 @@ pub enum Operation<'a> {
         deallocation: &'a Deallocation,
         old_allocation: &'a Allocation,
     },
-}
-
-#[derive(Debug)]
-pub struct CountAndSize {
-    pub count: u64,
-    pub size: u64,
 }
 
 #[allow(clippy::items_after_test_module)]
@@ -726,4 +470,144 @@ impl Data {
             }
         })
     }
+}
+
+// Minimal stubs for Map-related functionality to maintain compilation
+// These are marked as dead_code since they're not used in the public API
+#[derive(Copy, Clone, Debug)]
+#[allow(dead_code)]
+pub struct MapSource {
+    pub timestamp: Timestamp,
+    pub backtrace: BacktraceId,
+    pub thread: ThreadId,
+}
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct MapRegionDeallocationSource {
+    pub address: u64,
+    pub length: u64,
+    pub source: MapSource,
+}
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct MapRegionDeallocation {
+    pub timestamp: Timestamp,
+    pub sources: smallvec::SmallVec<[MapRegionDeallocationSource; 1]>,
+}
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct MapDeallocation {
+    pub timestamp: Timestamp,
+    pub source: Option<MapSource>,
+}
+
+#[derive(
+    Copy,
+    Clone,
+    PartialEq,
+    Eq,
+    derive_more::Add,
+    derive_more::Sub,
+    derive_more::Neg,
+    derive_more::AddAssign,
+    Default,
+    Debug,
+)]
+#[allow(dead_code)]
+pub struct UsageDelta {
+    pub address_space: i64,
+    pub anonymous: i64,
+    pub shared_clean: i64,
+    pub shared_dirty: i64,
+    pub private_clean: i64,
+    pub private_dirty: i64,
+    pub swap: i64,
+}
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct MapUsage {
+    pub timestamp: Timestamp,
+    pub address_space: u64,
+    pub anonymous: u64,
+    pub shared_clean: u64,
+    pub shared_dirty: u64,
+    pub private_clean: u64,
+    pub private_dirty: u64,
+    pub swap: u64,
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct MapRegion {
+    pub timestamp: Timestamp,
+    pub pointer: DataPointer,
+    pub size: u64,
+    pub flags: RegionFlags,
+    pub file_offset: u64,
+    pub inode: u64,
+    pub major: u32,
+    pub minor: u32,
+    pub name: Box<str>,
+    pub deallocation: Option<MapRegionDeallocation>,
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct Map {
+    pub id: MapId,
+    pub timestamp: Timestamp,
+    pub source: Option<MapSource>,
+    pub regions: smallvec::SmallVec<[MapRegion; 1]>,
+    pub deallocation: Option<MapDeallocation>,
+    pub usage_history: Vec<MapUsage>,
+    pub pointer: DataPointer,
+    pub size: u64,
+    pub flags: RegionFlags,
+    pub name: Box<str>,
+    pub peak_rss: u64,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[allow(dead_code)]
+pub struct MapId(pub u64);
+
+impl MapId {
+    #[allow(dead_code)]
+    pub fn raw(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub enum MalloptKind {
+    Other(i32),
+}
+
+impl From<i32> for MalloptKind {
+    fn from(value: i32) -> Self {
+        MalloptKind::Other(value)
+    }
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct Mallopt {
+    pub timestamp: Timestamp,
+    pub backtrace: BacktraceId,
+    pub thread: ThreadId,
+    pub kind: MalloptKind,
+    pub value: i32,
+    pub result: i32,
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct CountAndSize {
+    pub count: u64,
+    pub size: u64,
 }

@@ -8,23 +8,15 @@ mod exporter_fxprof;
 mod loader;
 mod reader;
 mod threaded_lz4_stream;
-mod util;
-mod vecvec;
 
-pub use crate::data::{
-    Allocation, AllocationId, BacktraceId, CodePointer, CountAndSize, Data, DataId, DataPointer,
-    FrameId, Mallopt, MalloptKind, Map, MapId, MapUsage, Operation, OperationId, RegionFlags,
-    StringId, Timestamp, UsageDelta,
+use crate::data::{
+    Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Operation, Timestamp,
 };
 pub use crate::exporter_fxprof::{
     export_as_fxprof, export_as_fxprof_with_timestamp,
     export_as_fxprof_with_timestamp_and_debug_symbols,
 };
-pub use crate::loader::Loader;
-pub use crate::reader::parse_events;
-pub use crate::vecvec::VecVec;
-
-pub use common::event;
+use crate::loader::Loader;
 
 use std::fs::File;
 use std::io::BufWriter;

@@ -72,20 +72,19 @@ pub struct Loader {
     frame_skip_ranges: Vec<Range<u64>>,
     symbol_new_range: Range<u64>,
     marker: u32,
-    mallopts: Vec<Mallopt>,
     timestamp_to_wall_clock: u64,
     is_little_endian: bool,
     maximum_backtrace_depth: u32,
     previous_backtrace_on_thread: HashMap<u32, Vec<u64>>,
     string_id_map: HashMap<u32, StringId>,
     last_timestamp: Timestamp,
+    mallopts: Vec<Mallopt>,
     maps: Vec<Map>,
     map_index_map: HashMap<u64, MapId>,
     delta_list_for_map: HashMap<MapId, Vec<(Timestamp, UsageDelta)>>,
     last_usage_for_region: HashMap<(MapId, usize), MapUsage>,
     freshly_mmaped: HashSet<MapId>,
 }
-
 
 trait PointerSize: Into<u64> {
     fn read<E: ByteOrder>(slice: &[u8]) -> Self;
@@ -175,13 +174,13 @@ impl Loader {
             frame_skip_ranges: Vec::with_capacity(4),
             symbol_new_range: -1_i64 as u64..0,
             marker: 0,
-            mallopts: Default::default(),
             timestamp_to_wall_clock: 0,
             is_little_endian: (flags & HEADER_FLAG_IS_LITTLE_ENDIAN) != 0,
             maximum_backtrace_depth: 0,
             previous_backtrace_on_thread: Default::default(),
             string_id_map: Default::default(),
             last_timestamp: Timestamp::min(),
+            mallopts: Default::default(),
             maps: Default::default(),
             map_index_map: Default::default(),
             delta_list_for_map: Default::default(),
@@ -202,15 +201,6 @@ impl Loader {
         self.timestamp_to_wall_clock = Timestamp::from_timespec(wall_clock_secs, wall_clock_nsecs)
             .as_usecs()
             .wrapping_sub(timestamp.as_usecs());
-    }
-
-    pub fn load_from_stream_without_debug_info<F: Read + Send + 'static>(
-        fp: F,
-    ) -> Result<Data, io::Error> {
-        use std::iter;
-
-        let empty: iter::Empty<&OsStr> = iter::empty();
-        Loader::load_from_stream(fp, empty)
     }
 
     pub fn load_from_stream<

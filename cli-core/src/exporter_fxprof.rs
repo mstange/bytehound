@@ -14,9 +14,7 @@ use nwind::{BinaryData, DebugInfoIndex};
 use rand::rngs::ThreadRng;
 use uuid::Uuid;
 
-use super::{
-    Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Operation,
-};
+use super::{Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Operation};
 use crate::data::Deallocation;
 
 pub struct FxprofExporter<'a> {
