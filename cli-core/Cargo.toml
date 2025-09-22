@@ -35,6 +35,7 @@ fast-bernoulli = "1"
 common = { path = "../common" }
 lz4-compress = { path = "../lz4-compress" }
 fast_range_map = { path = "../fast_range_map" }
+uuid = "1.18.1"
 
 [dependencies.nwind]
 git = "https://github.com/koute/not-perf.git"

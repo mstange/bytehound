@@ -297,6 +297,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "string-interner",
+ "uuid",
 ]
 
 [[package]]

@@ -7,10 +7,11 @@ use fast_bernoulli::FastBernoulli;
 use fxprof_processed_profile::debugid::DebugId;
 use fxprof_processed_profile::{
     CategoryHandle, CounterHandle, FrameAddress, FrameFlags, FrameHandle, FrameSymbolInfo,
-    LibraryInfo, NativeSymbolHandle, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval,
+    LibraryHandle, LibraryInfo, NativeSymbolHandle, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval,
     SourceLocation, StackHandle, Symbol, ThreadHandle, Timestamp,
 };
 use rand::rngs::ThreadRng;
+use uuid::Uuid;
 
 use super::{
     Allocation, AllocationId, BacktraceId, CodePointer, Data, DataPointer, Frame, Operation,
@@ -27,6 +28,7 @@ pub struct FxprofExporter<'a> {
     backtrace_to_stack_handle: HashMap<BacktraceId, StackHandle>,
     frame_address_to_frame_handle: HashMap<(CodePointer, usize), FrameHandle>,
     lib_symbol_for_module_string: HashMap<Option<StringId>, NativeSymbolHandle>,
+    lib_name_to_lib_handle: HashMap<String, LibraryHandle>,
 
     memory_counter: CounterHandle,
     alloc_count_since_last_counter_sample: u32,
@@ -62,7 +64,11 @@ pub struct FxprofExporter<'a> {
 */
 
 impl<'a> FxprofExporter<'a> {
-    fn new(data: &'a Data, probability_per_byte: Option<f64>, reference_timestamp: Option<SystemTime>) -> Self {
+    fn new(
+        data: &'a Data,
+        probability_per_byte: Option<f64>,
+        reference_timestamp: Option<SystemTime>,
+    ) -> Self {
         let reference_time = reference_timestamp.unwrap_or_else(SystemTime::now);
         let mut profile = Profile::new(
             data.executable(),
@@ -135,6 +141,7 @@ impl<'a> FxprofExporter<'a> {
             backtrace_to_stack_handle: HashMap::new(),
             frame_address_to_frame_handle: HashMap::new(),
             lib_symbol_for_module_string: HashMap::new(),
+            lib_name_to_lib_handle: HashMap::new(),
 
             memory_counter,
             alloc_count_since_last_counter_sample: 0,
@@ -153,7 +160,9 @@ impl<'a> FxprofExporter<'a> {
     }
 
     fn emit_memory_counter_sample(&mut self, timestamp_us: u64) {
-        let delta = self.cur_total_memory.wrapping_sub(self.total_memory_at_last_counter_sample) as i64;
+        let delta = self
+            .cur_total_memory
+            .wrapping_sub(self.total_memory_at_last_counter_sample) as i64;
         self.profile.add_counter_sample(
             self.memory_counter,
             Timestamp::from_nanos_since_reference(timestamp_us * 1000),
@@ -272,11 +281,11 @@ impl<'a> FxprofExporter<'a> {
         // Use raw addresses only - no symbol resolution
         // Firefox Profiler will handle symbolication with proper library info
         let frame_symbol_info = FrameSymbolInfo {
-            name: None,  // No function name resolution
+            name: None, // No function name resolution
             native_symbol,
             source_location: SourceLocation {
-                file_path: None,  // No source file resolution
-                line: None,       // No line number resolution
+                file_path: None, // No source file resolution
+                line: None,      // No line number resolution
                 col: None,
             },
         };
@@ -309,31 +318,29 @@ impl<'a> FxprofExporter<'a> {
                 };
 
                 // Try to find real library information from loader data
-                let (debug_id, code_id, arch, debug_path) = if let Some(binary_data) = self.data.binaries.get(name_str) {
-                    // Found real binary data - extract accurate information
-                    let debug_id = binary_data.build_id()
-                        .and_then(|build_id| {
-                            // Convert build_id bytes to hex string and parse as DebugId
-                            let hex_string = build_id.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-                            hex_string.parse().ok()
-                        })
-                        .unwrap_or_else(DebugId::nil);
+                let (debug_id, code_id, arch, debug_path) =
+                    if let Some(binary_data) = self.data.binaries.get(name_str) {
+                        // Found real binary data - extract accurate information
+                        let debug_id = binary_data
+                            .build_id()
+                            .map(|build_id| DebugId::from_identifier(build_id, true))
+                            .unwrap_or_else(DebugId::nil);
 
-                    let code_id = binary_data.build_id().map(|id| {
-                        id.iter().map(|b| format!("{:02x}", b)).collect::<String>()
-                    });
+                        let code_id = binary_data
+                            .build_id()
+                            .map(|id| id.iter().map(|b| format!("{:02x}", b)).collect::<String>());
 
-                    // Get architecture from the binary data if available
-                    let arch = Some(self.data.architecture.clone());
+                        // Get architecture from the binary data if available
+                        let arch = Some(self.data.architecture.clone());
 
-                    // Use the binary name as debug path
-                    let debug_path = name_str.to_string();
+                        // Use the binary name as debug path
+                        let debug_path = name_str.to_string();
 
-                    (debug_id, code_id, arch, debug_path)
-                } else {
-                    // Fallback to placeholder values
-                    (DebugId::nil(), None, None, name_str.to_string())
-                };
+                        (debug_id, code_id, arch, debug_path)
+                    } else {
+                        // Fallback to placeholder values
+                        (DebugId::nil(), None, None, name_str.to_string())
+                    };
 
                 let lib = self.profile.add_lib(LibraryInfo {
                     name: name_str.to_string(),
@@ -344,6 +351,10 @@ impl<'a> FxprofExporter<'a> {
                     code_id,
                     arch,
                 });
+
+                // Store lib handle for potential mapping addition
+                self.lib_name_to_lib_handle.insert(name_str.to_string(), lib);
+
                 let sym = Symbol {
                     address: 0,
                     size: None,
@@ -354,8 +365,34 @@ impl<'a> FxprofExporter<'a> {
             })
     }
 
+    fn add_library_mappings(&mut self, library_name: &str, lib_handle: LibraryHandle) {
+        // Find all memory mappings for this library
+        for region in self.data.address_space_maps.values() {
+            if region.name == library_name {
+                // Get the address range for this region
+                let start_addr = region.start;
+                let end_addr = region.end;
+
+                // Add mapping: start_avma, end_avma, relative_address_at_start
+                // For now, assume relative_address_at_start is 0 (maps to beginning of library)
+                self.profile.add_lib_mapping(
+                    self.process,
+                    lib_handle,
+                    start_addr,
+                    end_addr,
+                    0, // relative_address_at_start - assuming maps to library start
+                );
+            }
+        }
+    }
 
     fn finish(&mut self) {
+        // Add all library mappings after all libraries are created
+        let lib_handles: Vec<_> = self.lib_name_to_lib_handle.clone().into_iter().collect();
+        for (library_name, lib_handle) in lib_handles {
+            self.add_library_mappings(&library_name, lib_handle);
+        }
+
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);
     }
 
@@ -375,7 +412,10 @@ pub fn export_as_fxprof<T: io::Write, F: FnMut(AllocationId, &Allocation) -> boo
     export_as_fxprof_with_timestamp(data, probability_per_byte, data_out, filter, None)
 }
 
-pub fn export_as_fxprof_with_timestamp<T: io::Write, F: FnMut(AllocationId, &Allocation) -> bool>(
+pub fn export_as_fxprof_with_timestamp<
+    T: io::Write,
+    F: FnMut(AllocationId, &Allocation) -> bool,
+>(
     data: &Data,
     probability_per_byte: Option<f64>,
     data_out: T,
@@ -442,4 +482,64 @@ pub fn export_as_fxprof_with_timestamp<T: io::Write, F: FnMut(AllocationId, &All
     let _ = exporter.write_profile(data_out);
 
     Ok(())
+}
+
+pub trait DebugIdExt {
+    /// Creates a DebugId from some identifier. The identifier could be
+    /// an ELF build ID, or a hash derived from the text section.
+    /// The `little_endian` argument specifies whether the object file
+    /// is targeting a little endian architecture.
+    fn from_identifier(identifier: &[u8], little_endian: bool) -> Self;
+
+    /// Creates a DebugId from a hash of the first 4096 bytes of the .text section.
+    /// The `little_endian` argument specifies whether the object file
+    /// is targeting a little endian architecture.
+    #[allow(unused)]
+    fn from_text_first_page(text_first_page: &[u8], little_endian: bool) -> Self;
+}
+
+impl DebugIdExt for DebugId {
+    fn from_identifier(identifier: &[u8], little_endian: bool) -> Self {
+        // Make sure that we have exactly 16 bytes available, either truncate or fill
+        // the remainder with zeros.
+        // ELF build IDs are usually 20 bytes, so if the identifier is an ELF build ID
+        // then we're performing a lossy truncation.
+        let mut d = [0u8; 16];
+        let shared_len = identifier.len().min(d.len());
+        d[0..shared_len].copy_from_slice(&identifier[0..shared_len]);
+
+        // Pretend that the build ID was stored as a UUID with u32 u16 u16 fields inside
+        // the file. Parse those fields in the endianness of the file. Then use
+        // Uuid::from_fields to serialize them as big endian.
+        // For ELF build IDs this is a bit silly, because ELF build IDs aren't actually
+        // field-based UUIDs, but this is what the tools in the breakpad and
+        // sentry/symbolic universe do, so we do the same for compatibility with those
+        // tools.
+        let (d1, d2, d3) = if little_endian {
+            (
+                u32::from_le_bytes([d[0], d[1], d[2], d[3]]),
+                u16::from_le_bytes([d[4], d[5]]),
+                u16::from_le_bytes([d[6], d[7]]),
+            )
+        } else {
+            (
+                u32::from_be_bytes([d[0], d[1], d[2], d[3]]),
+                u16::from_be_bytes([d[4], d[5]]),
+                u16::from_be_bytes([d[6], d[7]]),
+            )
+        };
+        let uuid = Uuid::from_fields(d1, d2, d3, d[8..16].try_into().unwrap());
+        DebugId::from_uuid(uuid)
+    }
+
+    // This algorithm XORs 16-byte chunks directly into a 16-byte buffer.
+    fn from_text_first_page(text_first_page: &[u8], little_endian: bool) -> Self {
+        const UUID_SIZE: usize = 16;
+        const PAGE_SIZE: usize = 4096;
+        let mut hash = [0; UUID_SIZE];
+        for (i, byte) in text_first_page.iter().cloned().take(PAGE_SIZE).enumerate() {
+            hash[i % UUID_SIZE] ^= byte;
+        }
+        DebugId::from_identifier(&hash, little_endian)
+    }
 }
