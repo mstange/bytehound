@@ -2,7 +2,7 @@
 
 ## Current Status
 
-The codebase has been reduced to Firefox Profiler export only. The loader has been streamlined but still builds a full `Data` structure in memory.
+The codebase has been successfully slimmed to Firefox Profiler export only. Significant unused code has been removed, and the loader has been streamlined to focus only on required functionality.
 
 ## What's been done
 
@@ -10,44 +10,35 @@ The codebase has been reduced to Firefox Profiler export only. The loader has be
 - Firefox Profiler export uses raw addresses with accurate library information
 - Streamlined loader's `finalize()` method (removed sorting, statistics, chain analysis)
 - Removed unused fields from `Data` structure and associated methods
+- **Completed cleanup of unused code:**
+  - Removed `AllocationChain` struct and methods
+  - Removed `GroupStatistics` struct and tracking
+  - Removed `vecvec.rs` file entirely (DenseVecVec never used)
+  - Removed unused helper methods (`binary_search_range`, `sorted_by`, etc.)
+  - Removed unnecessary symbol resolution code in loader
+  - Cleaned up unused imports and test code
 
-## Still has unused code
+## Firefox Profiler exporter requirements
 
-Compiler warnings show:
-- `AllocationChain` struct never constructed
-- `GroupStatistics` struct (only used by loader internally)
-- `DenseVecVec` never constructed (was for `allocations_by_backtrace`)
-- Various helper methods (`binary_search_range`, `sorted_by`, etc.)
-- Symbol resolution code in loader (we use raw addresses now)
+Analysis shows the exporter only needs these Data methods:
+- `executable()`, `architecture` (metadata)
+- `get_frame_ids()`, `get_frame()` (frame lookup)
+- `interner().resolve()` (string resolution)
+- `operations()` iterator (allocation/deallocation events)
+- Direct field access: `binaries`, `address_space_maps` (library info)
 
-## Next Steps
+## Remaining cleanup opportunities
 
-### More cleanup possible
+- Tree-related methods in `data.rs` are unused by Firefox Profiler export:
+  - `raw_tree()`, `tree_by_source()`, `dump_tree()`
+  - `get_dynamic_constants()`, `get_dynamic_statics()`
+  - Could potentially remove `tree.rs` and `tree_printer.rs` modules
 
-The exporter only needs from Data:
-- `executable()`, `architecture`
-- `get_frame_ids()`, `get_frame()`
-- `interner().resolve()`
-- `operations()` iterator
-- Direct field access: `binaries`, `address_space_maps`
+## Future optimization possibilities
 
-The loader still does unnecessary work:
-- Still tracks `group_stats` internally (events collected but never used)
-- Still does full symbol resolution with `address_to_frame()` even though we output raw addresses
-- Complex address space reloading logic
-
-### Consider removing
-
-- `vecvec.rs` file entirely (DenseVecVec unused)
-- `tree.rs` and `tree_printer.rs` (likely unused)
-- AllocationChain and GroupStatistics types
-- More methods from data.rs that aren't called by exporter
-
-### Possible future simplification
-
-Instead of building a complete `Data` structure:
+For even more aggressive optimization:
 1. Loader could stream events directly to exporter
 2. Keep only lookup tables in memory (frames, backtraces, strings)
 3. Process allocations as they arrive (after sorting chronologically)
 
-But current approach works fine - 1 second processing for 108MB output.
+But current approach works well - processes sample files in ~1 second.
