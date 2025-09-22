@@ -24,7 +24,7 @@ use fast_range_map::RangeMap;
 
 use crate::data::{
     Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef,
-    CodePointer, Data, DataId, DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, Map,
+    CodePointer, Data, DataId, DataPointer, Deallocation, FrameId, Mallopt, Map,
     MapId, MapRegion, MapRegionDeallocation, MapRegionDeallocationSource,
     MapSource, MapUsage, OperationId, RegionFlags, StringId, StringInterner, ThreadId, Timestamp,
     UsageDelta,
@@ -41,25 +41,6 @@ pub struct AddressMapping {
     pub size: u64,
 }
 
-fn clean_symbol(input: Cow<str>) -> Cow<str> {
-    // TODO: Make this faster.
-    input
-        .replace("> >", ">>")
-        .replace(
-            "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>>",
-            "std::string",
-        )
-        .into()
-}
-
-#[test]
-fn test_clean_symbol() {
-    let symbol = "google::protobuf::RepeatedPtrField<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::TypeHandler*::Type google::protobuf::internal::RepeatedPtrFieldBase::Add<google::protobuf::RepeatedPtrField<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::TypeHandler>()";
-    assert_eq!(
-        clean_symbol( symbol.into() ),
-        "google::protobuf::RepeatedPtrField<std::string::TypeHandler*::Type google::protobuf::internal::RepeatedPtrFieldBase::Add<google::protobuf::RepeatedPtrField<std::string::TypeHandler>()"
-    );
-}
 
 pub struct Loader {
     id: DataId,
@@ -75,7 +56,6 @@ pub struct Loader {
     backtraces_storage: Vec<FrameId>,
     backtrace_to_id: HashMap<Vec<u64>, BacktraceId>,
     backtrace_remappings: HashMap<u64, BacktraceId>,
-    group_stats: Vec<GroupStatistics>,
     operations: Vec<(Timestamp, OperationId)>,
     allocations: Vec<Allocation>,
     allocation_map: HashMap<(u64, u64), AllocationId>,
@@ -108,40 +88,6 @@ pub struct Loader {
     freshly_mmaped: HashSet<MapId>,
 }
 
-fn address_to_frame<F: FnMut(Frame)>(
-    address_space: &dyn IAddressSpace,
-    interner: &mut StringInterner,
-    address: u64,
-    mut callback: F,
-) {
-    address_space.decode_symbol_while(address, &mut |frame| {
-        let mut output = Frame::new_unknown(CodePointer::new(address));
-        if let Some(str) = frame.library.take() {
-            output.set_library(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.demangled_name.take() {
-            let str = clean_symbol(str);
-            output.set_function(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.name.take() {
-            output.set_raw_function(interner.get_or_intern(str));
-        }
-        if let Some(str) = frame.file.take() {
-            output.set_source(interner.get_or_intern(str));
-        }
-        if let Some(value) = frame.line.take() {
-            output.set_line(value as _);
-        }
-        if let Some(value) = frame.column.take() {
-            output.set_column(value as _);
-        }
-
-        output.set_is_inline(frame.is_inline);
-
-        callback(output);
-        true
-    });
-}
 
 trait PointerSize: Into<u64> {
     fn read<E: ByteOrder>(slice: &[u8]) -> Self;
@@ -212,7 +158,6 @@ impl Loader {
             backtraces_storage: Default::default(),
             backtrace_to_id: Default::default(),
             backtrace_remappings: Default::default(),
-            group_stats: Default::default(),
             operations: Vec::with_capacity(100000),
             allocations: Vec::with_capacity(100000),
             allocation_map: Default::default(),
@@ -389,13 +334,7 @@ impl Loader {
             return;
         }
 
-        let group_stats = &mut self.group_stats[allocation.backtrace.raw() as usize];
-        group_stats.first_allocation = cmp::min(group_stats.first_allocation, timestamp);
-        group_stats.last_allocation = cmp::max(group_stats.last_allocation, timestamp);
-        group_stats.min_size = cmp::min(group_stats.min_size, allocation.usable_size());
-        group_stats.max_size = cmp::max(group_stats.max_size, allocation.usable_size());
-        group_stats.alloc_count += 1;
-        group_stats.alloc_size += allocation.usable_size();
+        // GroupStatistics tracking removed - not needed for Firefox Profiler export
 
         self.allocations.push(allocation);
         entry.or_insert(allocation_id);
@@ -446,9 +385,7 @@ impl Loader {
         });
         self.total_freed += allocation.size;
         self.total_freed_count += 1;
-        let group_stats = &mut self.group_stats[allocation.backtrace.raw() as usize];
-        group_stats.free_count += 1;
-        group_stats.free_size += allocation.usable_size();
+        // GroupStatistics tracking removed
 
         let op = OperationId::new_deallocation(allocation_id);
         self.operations.push((timestamp, op));
@@ -495,9 +432,7 @@ impl Loader {
             allocation.reallocation = Some(reallocation_id);
             self.total_freed += allocation.size;
             self.total_freed_count += 1;
-            self.group_stats[allocation.backtrace.raw() as usize].free_count += 1;
-            self.group_stats[allocation.backtrace.raw() as usize].free_size +=
-                allocation.usable_size();
+            // GroupStatistics tracking removed
         }
 
         let reallocation = Allocation {
@@ -523,13 +458,7 @@ impl Loader {
             return;
         }
 
-        let group_stats = &mut self.group_stats[reallocation.backtrace.raw() as usize];
-        group_stats.first_allocation = cmp::min(group_stats.first_allocation, timestamp);
-        group_stats.last_allocation = cmp::max(group_stats.last_allocation, timestamp);
-        group_stats.min_size = cmp::min(group_stats.min_size, reallocation.usable_size());
-        group_stats.max_size = cmp::max(group_stats.max_size, reallocation.usable_size());
-        group_stats.alloc_count += 1;
-        group_stats.alloc_size += reallocation.usable_size();
+        // GroupStatistics tracking removed
 
         self.allocations.push(reallocation);
         entry.or_insert(reallocation_id);
@@ -671,34 +600,15 @@ impl Loader {
         });
     }
 
-    fn handle_backtrace(&mut self, id: BacktraceId, potentially_call_to_new: bool) {
-        let (offset, length) = self.backtraces[id.raw() as usize];
+    fn handle_backtrace(&mut self, id: BacktraceId, _potentially_call_to_new: bool) {
+        let (_offset, length) = self.backtraces[id.raw() as usize];
         self.maximum_backtrace_depth = cmp::max(self.maximum_backtrace_depth, length as _);
 
-        if potentially_call_to_new {
-            let interner = self.interner.get_mut();
-            let frames = &self.frames;
-            let mut iter = self.backtraces_storage[offset as usize..]
-                .iter()
-                .rev()
-                .flat_map(|&id| {
-                    frames[id]
-                        .raw_function()
-                        .and_then(|id| interner.resolve(id))
-                });
-            if let Some(name) = iter.next() {
-                if name == "_ZNSt16_Sp_counted_baseILN9__gnu_cxx12_Lock_policyE2EEC4Ev" {
-                    self.shared_ptr_backtraces.insert(id);
-                }
-            }
-        }
 
         self.allocations_by_backtrace
             .entry(id)
             .or_default();
 
-        assert_eq!(self.group_stats.len(), id.raw() as usize);
-        self.group_stats.push(Default::default());
     }
 
     fn add_backtrace<F>(
@@ -746,7 +656,6 @@ impl Loader {
         let backtrace_storage = &mut self.backtraces_storage;
         let frames = &mut self.frames;
         let frame_to_id = &mut self.frame_to_id;
-        let interner = self.interner.get_mut();
 
         for (index, &address) in addresses.iter().enumerate() {
             let is_bytehound_tail = index == 0
@@ -762,27 +671,26 @@ impl Loader {
                     callback(frame_id, false);
                 }
             } else {
-                let offset = backtrace_storage.len();
-                address_to_frame(&*self.address_space, interner, address, |frame| {
-                    let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
-                        (frame_id, false)
-                    } else {
-                        let frame_id = frames.len();
-                        frame_to_id.insert(frame.clone(), frame_id);
-                        frames.push(frame);
-                        (frame_id, true)
-                    };
+                // Create minimal frame with just address (no symbol resolution needed for raw addresses)
+                let frame = Frame::new_unknown(CodePointer::new(address));
+                let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
+                    (frame_id, false)
+                } else {
+                    let frame_id = frames.len();
+                    frame_to_id.insert(frame.clone(), frame_id);
+                    frames.push(frame);
+                    (frame_id, true)
+                };
 
-                    callback(frame_id, is_new);
-                    backtrace_storage.push(frame_id);
-                });
+                callback(frame_id, is_new);
+                backtrace_storage.push(frame_id);
 
-                if is_bytehound_tail && backtrace_storage.len() > offset {
-                    backtrace_storage.drain(offset..backtrace_storage.len() - 1);
+                if is_bytehound_tail && backtrace_storage.len() > backtrace_storage_offset {
+                    backtrace_storage.drain(backtrace_storage_offset..backtrace_storage.len() - 1);
                 }
 
                 self.frames_by_address
-                    .insert(address, offset..backtrace_storage.len());
+                    .insert(address, backtrace_storage_offset..backtrace_storage.len());
             }
         }
 
@@ -1566,29 +1474,8 @@ impl Loader {
                     _ => unreachable!(),
                 }
             }
-            Event::GroupStatistics {
-                backtrace,
-                first_allocation,
-                last_allocation,
-                free_count,
-                free_size,
-                min_size,
-                max_size,
-            } => {
-                let first_allocation = self.shift_timestamp(first_allocation);
-                let last_allocation = self.shift_timestamp(last_allocation);
-                let backtrace = self.lookup_backtrace(backtrace).unwrap();
-                let group_stats = &mut self.group_stats[backtrace.raw() as usize];
-                group_stats.first_allocation =
-                    cmp::min(group_stats.first_allocation, first_allocation);
-                group_stats.last_allocation =
-                    cmp::max(group_stats.last_allocation, last_allocation);
-                group_stats.min_size = cmp::min(group_stats.min_size, min_size);
-                group_stats.max_size = cmp::max(group_stats.max_size, max_size);
-                group_stats.alloc_count += free_count;
-                group_stats.alloc_size += free_size;
-                group_stats.free_count += free_count;
-                group_stats.free_size += free_size;
+            Event::GroupStatistics { .. } => {
+                // GroupStatistics not used in Firefox Profiler export - skip
             }
         }
     }

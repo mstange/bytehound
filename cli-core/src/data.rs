@@ -1,5 +1,4 @@
-use std::borrow::{Borrow, Cow};
-use std::cmp::Ordering;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::iter::FusedIterator;
@@ -212,12 +211,6 @@ bitflags! {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct AllocationChain {
-    pub first: AllocationId,
-    pub last: AllocationId,
-    pub length: u32,
-}
 
 #[derive(Debug)]
 pub struct Allocation {
@@ -236,34 +229,7 @@ pub struct Allocation {
     pub marker: u32,
 }
 
-#[derive(Debug)]
-pub struct GroupStatistics {
-    pub first_allocation: Timestamp,
-    pub last_allocation: Timestamp,
-    pub alloc_count: u64,
-    pub alloc_size: u64,
-    pub free_count: u64,
-    pub free_size: u64,
-    pub min_size: u64,
-    pub max_size: u64,
-    pub max_total_usage_first_seen_at: Timestamp,
-}
 
-impl Default for GroupStatistics {
-    fn default() -> Self {
-        GroupStatistics {
-            first_allocation: Timestamp::max(),
-            last_allocation: Timestamp::min(),
-            alloc_count: 0,
-            alloc_size: 0,
-            free_count: 0,
-            free_size: 0,
-            min_size: -1_i64 as u64,
-            max_size: 0,
-            max_total_usage_first_seen_at: Timestamp::min(),
-        }
-    }
-}
 
 #[derive(Copy, Clone, Debug)]
 pub struct MapSource {
@@ -590,118 +556,6 @@ pub struct CountAndSize {
     pub size: u64,
 }
 
-#[inline]
-fn binary_search_range<'a, T, V, W, F>(
-    array: &'a [T],
-    min: Option<V>,
-    max: Option<V>,
-    callback: F,
-) -> Range<usize>
-where
-    V: Ord,
-    W: Borrow<V>,
-    F: Fn(&'a T) -> W,
-{
-    if array.is_empty() {
-        return 0..0;
-    }
-
-    let start = if let Some(min) = min {
-        if min > *callback(array.last().unwrap()).borrow() {
-            return 0..0;
-        }
-
-        if min <= *callback(array.first().unwrap()).borrow() {
-            0
-        } else {
-            match array.binary_search_by(|key| callback(key).borrow().cmp(&min)) {
-                Ok(mut index) => {
-                    while index > 0
-                        && callback(&array[index - 1]).borrow().cmp(&min) == Ordering::Equal
-                    {
-                        index -= 1;
-                    }
-                    index
-                }
-                Err(index) => index,
-            }
-        }
-    } else {
-        0
-    };
-
-    let end = if let Some(max) = max {
-        if max < *callback(array.first().unwrap()).borrow() {
-            return 0..0;
-        }
-
-        if max >= *callback(array.last().unwrap()).borrow() {
-            array.len()
-        } else {
-            match array.binary_search_by(|key| callback(key).borrow().cmp(&max)) {
-                Ok(mut index) => {
-                    while index + 1 < array.len()
-                        && callback(&array[index + 1]).borrow().cmp(&max) == Ordering::Equal
-                    {
-                        index += 1;
-                    }
-                    index + 1
-                }
-                Err(index) => index,
-            }
-        }
-    } else {
-        array.len()
-    };
-
-    start..end
-}
-
-#[cfg(test)]
-mod tests {
-    use super::binary_search_range;
-
-    quickcheck! {
-        fn binary_search_range_works( xs: Vec< u8 >, min: Option< u8 >, max: Option< u8 > ) -> bool {
-            let mut xs = xs;
-            let mut min = min;
-            let mut max = max;
-            let swap = matches!((min, max), (Some( min ), Some( max )) if max < min);
-
-            if swap {
-                ::std::mem::swap( &mut min, &mut max );
-            }
-
-            xs.sort();
-            let range = binary_search_range( &xs, min, max, |value| value );
-            let expected: Vec< _ > = xs.iter().cloned().filter( |&x| min.map( |min| x >= min ).unwrap_or( true ) && max.map( |max| x <= max ).unwrap_or( true ) ).collect();
-            &xs[ range ] == expected.as_slice()
-        }
-    }
-
-    #[test]
-    fn test_binary_search_range() {
-        assert_eq!(
-            binary_search_range(&[86, 87][..], None, Some(86), |value| value),
-            0..1
-        );
-
-        assert_eq!(
-            binary_search_range(&[0, 80, 80][..], Some(80), None, |value| value),
-            1..3
-        );
-
-        assert_eq!(
-            binary_search_range(
-                &[0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2][..],
-                Some(1),
-                Some(1),
-                |value| value
-            ),
-            1..10
-        );
-    }
-}
 
 #[allow(clippy::items_after_test_module)]
 pub trait SliceLikeIterator:
@@ -724,29 +578,6 @@ impl Data {
     pub fn unsorted_allocations(&self) -> impl SliceLikeIterator<Item = &Allocation> {
         self.allocations.iter()
     }
-
-    #[inline]
-    fn sorted_by<'a, T, F>(
-        &'a self,
-        array: &'a [AllocationId],
-        min: Option<T>,
-        max: Option<T>,
-        callback: F,
-    ) -> &'a [AllocationId]
-    where
-        T: Ord + 'a,
-        F: Fn(&'a Allocation) -> &T,
-    {
-        if min.is_none() && max.is_none() {
-            return array;
-        }
-
-        let range = binary_search_range(array, min, max, move |&id| {
-            callback(&self.allocations[id.raw() as usize])
-        });
-        &array[range]
-    }
-
 
     #[inline]
     pub fn allocations_with_id(&self) -> impl Iterator<Item = (AllocationId, &Allocation)> {
@@ -1180,14 +1011,3 @@ impl Data {
     }
 }
 
-impl AllocationChain {
-    pub fn lifetime(&self, data: &Data) -> Option<Timestamp> {
-        Some(
-            data.get_allocation(self.last)
-                .deallocation
-                .as_ref()
-                .map(|deallocation| deallocation.timestamp)?
-                - data.get_allocation(self.first).timestamp,
-        )
-    }
-}

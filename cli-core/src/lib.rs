@@ -3,9 +3,6 @@ extern crate log;
 #[macro_use]
 extern crate bitflags;
 
-#[cfg(test)]
-#[macro_use]
-extern crate quickcheck;
 
 mod data;
 mod exporter_fxprof;
@@ -16,7 +13,6 @@ mod threaded_lz4_stream;
 mod tree;
 mod tree_printer;
 mod util;
-mod vecvec;
 
 pub use crate::data::{
     Allocation, AllocationId, BacktraceId, CodePointer, CountAndSize, Data, DataId, DataPointer,
@@ -29,7 +25,6 @@ pub use crate::loader::Loader;
 pub use crate::reader::parse_events;
 pub use crate::tree::{Node, NodeId, Tree};
 pub use crate::util::table_to_string;
-pub use crate::vecvec::VecVec;
 
 pub use common::event;
 
