@@ -8,7 +8,7 @@ use fxprof_processed_profile::debugid::DebugId;
 use fxprof_processed_profile::{
     CategoryHandle, CounterHandle, FrameAddress, FrameFlags, FrameHandle, FrameSymbolInfo,
     LibraryInfo, NativeSymbolHandle, ProcessHandle, Profile, ReferenceTimestamp, SamplingInterval,
-    SourceLocation, StackHandle, StringHandle, Symbol, ThreadHandle, Timestamp,
+    SourceLocation, StackHandle, Symbol, ThreadHandle, Timestamp,
 };
 use rand::rngs::ThreadRng;
 
@@ -27,7 +27,6 @@ pub struct FxprofExporter<'a> {
     backtrace_to_stack_handle: HashMap<BacktraceId, StackHandle>,
     frame_address_to_frame_handle: HashMap<(CodePointer, usize), FrameHandle>,
     lib_symbol_for_module_string: HashMap<Option<StringId>, NativeSymbolHandle>,
-    string_map: HashMap<StringId, StringHandle>,
 
     memory_counter: CounterHandle,
     alloc_count_since_last_counter_sample: u32,
@@ -136,7 +135,6 @@ impl<'a> FxprofExporter<'a> {
             backtrace_to_stack_handle: HashMap::new(),
             frame_address_to_frame_handle: HashMap::new(),
             lib_symbol_for_module_string: HashMap::new(),
-            string_map: HashMap::new(),
 
             memory_counter,
             alloc_count_since_last_counter_sample: 0,
@@ -271,18 +269,16 @@ impl<'a> FxprofExporter<'a> {
 
         let native_symbol = self.resolve_library_symbol(frame.library());
 
-        let function_name_index = frame.function().or(frame.raw_function()).map(|id| self.resolve_string(id));
-
-        let source_location = SourceLocation {
-            file_path: frame.source().map(|s| self.resolve_string(s)),
-            line: frame.line(),
-            col: None,
-        };
-
+        // Use raw addresses only - no symbol resolution
+        // Firefox Profiler will handle symbolication with proper library info
         let frame_symbol_info = FrameSymbolInfo {
-            name: function_name_index,
+            name: None,  // No function name resolution
             native_symbol,
-            source_location,
+            source_location: SourceLocation {
+                file_path: None,  // No source file resolution
+                line: None,       // No line number resolution
+                col: None,
+            },
         };
         let frame = self.profile.handle_for_frame_with_address_and_symbol(
             self.thread,
@@ -311,14 +307,42 @@ impl<'a> FxprofExporter<'a> {
                     Some(string_id) => self.data.interner().resolve(string_id).unwrap(),
                     None => "<unknown>",
                 };
+
+                // Try to find real library information from loader data
+                let (debug_id, code_id, arch, debug_path) = if let Some(binary_data) = self.data.binaries.get(name_str) {
+                    // Found real binary data - extract accurate information
+                    let debug_id = binary_data.build_id()
+                        .and_then(|build_id| {
+                            // Convert build_id bytes to hex string and parse as DebugId
+                            let hex_string = build_id.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+                            hex_string.parse().ok()
+                        })
+                        .unwrap_or_else(DebugId::nil);
+
+                    let code_id = binary_data.build_id().map(|id| {
+                        id.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+                    });
+
+                    // Get architecture from the binary data if available
+                    let arch = Some(self.data.architecture.clone());
+
+                    // Use the binary name as debug path
+                    let debug_path = name_str.to_string();
+
+                    (debug_id, code_id, arch, debug_path)
+                } else {
+                    // Fallback to placeholder values
+                    (DebugId::nil(), None, None, name_str.to_string())
+                };
+
                 let lib = self.profile.add_lib(LibraryInfo {
                     name: name_str.to_string(),
                     debug_name: name_str.to_string(),
                     path: name_str.to_string(),
-                    debug_path: name_str.to_string(),
-                    debug_id: DebugId::nil(),
-                    code_id: None,
-                    arch: None,
+                    debug_path,
+                    debug_id,
+                    code_id,
+                    arch,
                 });
                 let sym = Symbol {
                     address: 0,
@@ -330,17 +354,6 @@ impl<'a> FxprofExporter<'a> {
             })
     }
 
-    fn resolve_string(&mut self, string_id: StringId) -> StringHandle {
-        if let Some(&index) = self.string_map.get(&string_id) {
-            return index;
-        }
-
-        let index = self
-            .profile
-            .handle_for_string(self.data.interner().resolve(string_id).unwrap());
-        self.string_map.insert(string_id, index);
-        index
-    }
 
     fn finish(&mut self) {
         self.emit_memory_counter_sample(self.next_counter_sample_timestamp);

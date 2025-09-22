@@ -5,8 +5,12 @@ use std::fmt;
 use std::iter::FusedIterator;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
+use std::sync::Arc;
 
 use ahash::AHashMap as HashMap;
+use nwind::BinaryData;
+use nwind::proc_maps::Region;
+use fast_range_map::RangeMap;
 
 use crate::frame::Frame;
 use crate::tree::Tree;
@@ -144,6 +148,9 @@ pub struct Data {
     pub(crate) chains: HashMap<AllocationId, AllocationChain>,
     pub(crate) maps: Vec<Map>,
     pub(crate) map_ids: Vec<MapId>,
+    // Library information for accurate Firefox Profiler export
+    pub(crate) binaries: HashMap<String, Arc<BinaryData>>,
+    pub(crate) address_space_maps: RangeMap<Region>,
 }
 
 pub type DataPointer = u64;

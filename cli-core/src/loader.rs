@@ -1856,6 +1856,9 @@ impl Loader {
             chains,
             map_ids: (0..self.maps.len()).map(|id| MapId(id as u64)).collect(),
             maps: self.maps,
+            // Pass library information for accurate Firefox Profiler export
+            binaries: self.binaries,
+            address_space_maps: self.address_space_maps,
         }
     }
 }
