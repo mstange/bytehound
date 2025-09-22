@@ -1,5 +1,5 @@
 use std::fmt;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -8,27 +8,13 @@ use fast_range_map::RangeMap;
 use nwind::proc_maps::Region;
 use nwind::BinaryData;
 
-pub use common::event::DataId;
+// Removed DataId import - not used in slimmed export
 pub use common::event::RegionFlags;
 pub use common::Timestamp;
 
-pub type StringInterner = string_interner::StringInterner<StringId>;
+// Removed StringInterner - not used in slimmed export
 
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-#[repr(transparent)]
-pub struct StringId(NonZeroU32);
-
-impl string_interner::Symbol for StringId {
-    #[inline]
-    fn from_usize(value: usize) -> Self {
-        unsafe { StringId(NonZeroU32::new_unchecked((value + 1) as u32)) }
-    }
-
-    #[inline]
-    fn to_usize(self) -> usize {
-        self.0.get() as usize - 1
-    }
-}
+// Removed StringId - not used in slimmed export
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 #[repr(transparent)]
@@ -111,14 +97,11 @@ fn test_operation_id() {
 }
 
 pub struct Data {
-    pub(crate) id: DataId,
-    pub(crate) initial_timestamp: Timestamp,
-    pub(crate) last_timestamp: Timestamp,
+    // NOTE: Removed unused fields for slimmed export: id, initial_timestamp, last_timestamp, cmdline
     pub(crate) executable: String,
-    pub(crate) cmdline: String,
     pub(crate) architecture: String,
     pub(crate) pointer_size: u64,
-    pub(crate) interner: StringInterner,
+    // NOTE: Removed interner for slimmed export - not used in Firefox Profiler output
     pub(crate) operations: Vec<OperationId>,
     pub(crate) allocations: Vec<Allocation>,
     pub(crate) frames: Vec<CodePointer>,

@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
+// Removed RefCell import - not needed for slimmed export
 use std::cmp;
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -21,9 +21,7 @@ use fast_range_map::RangeMap;
 
 use crate::data::{
     Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef, CodePointer, Data,
-    DataId, DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, Map, MapId, MapRegion,
-    MapRegionDeallocation, MapRegionDeallocationSource, MapSource, MapUsage, OperationId,
-    RegionFlags, StringId, StringInterner, ThreadId, Timestamp, UsageDelta,
+    DataPointer, Deallocation, FrameId, GroupStatistics, Mallopt, OperationId, ThreadId, Timestamp,
 };
 use crate::reader::parse_events;
 
@@ -37,9 +35,8 @@ pub struct AddressMapping {
 }
 
 pub struct Loader {
-    id: DataId,
+    // NOTE: Removed id and interner for slimmed export - not used in Firefox Profiler output
     header: HeaderBody,
-    interner: RefCell<StringInterner>,
     address_space: Box<dyn IAddressSpace>,
     address_space_needs_reloading: bool,
     debug_info_index: DebugInfoIndex,
@@ -71,14 +68,10 @@ pub struct Loader {
     timestamp_to_wall_clock: u64,
     maximum_backtrace_depth: u32,
     previous_backtrace_on_thread: HashMap<u32, Vec<u64>>,
-    string_id_map: HashMap<u32, StringId>,
+    // NOTE: Removed string_id_map for slimmed export - not used in Firefox Profiler output
     last_timestamp: Timestamp,
     mallopts: Vec<Mallopt>,
-    maps: Vec<Map>,
-    map_index_map: HashMap<u64, MapId>,
-    delta_list_for_map: HashMap<MapId, Vec<(Timestamp, UsageDelta)>>,
-    last_usage_for_region: HashMap<(MapId, usize), MapUsage>,
-    freshly_mmaped: HashSet<MapId>,
+    // NOTE: Map infrastructure removed for slimmed export - not used in Firefox Profiler output
 }
 
 fn get_basename(path: &str) -> &str {
@@ -119,9 +112,8 @@ impl Loader {
         let wall_clock_nsecs = header.wall_clock_nsecs;
 
         let mut loader = Loader {
-            id: header.id,
+            // NOTE: Removed id and interner for slimmed export
             header,
-            interner: RefCell::new(StringInterner::new()),
             address_space,
             address_space_needs_reloading: true,
             debug_info_index,
@@ -153,14 +145,9 @@ impl Loader {
             timestamp_to_wall_clock: 0,
             maximum_backtrace_depth: 0,
             previous_backtrace_on_thread: Default::default(),
-            string_id_map: Default::default(),
+            // NOTE: Removed string_id_map initialization for slimmed export
             last_timestamp: Timestamp::min(),
             mallopts: Default::default(),
-            maps: Default::default(),
-            map_index_map: Default::default(),
-            delta_list_for_map: Default::default(),
-            last_usage_for_region: Default::default(),
-            freshly_mmaped: Default::default(),
         };
 
         loader.update_timestamp_to_wall_clock(timestamp, wall_clock_secs, wall_clock_nsecs);
@@ -523,23 +510,11 @@ impl Loader {
         });
     }
 
-    fn scan_for_symbols(&mut self, binary_data: &BinaryData) {
-        if self.maps.is_empty() {
-            return;
-        }
+    fn scan_for_symbols(&mut self, _binary_data: &BinaryData) {
+        // NOTE: Disabled for slimmed export - Map infrastructure removed
+        return;
 
-        ::nwind::Symbols::each_from_binary_data(binary_data, |range, name| {
-            if name == "_Znwm" {
-                let region = self
-                    .address_space_maps
-                    .values()
-                    .find(|region| region.name == binary_data.name());
-
-                if let Some(region) = region {
-                    self.symbol_new_range = region.start + range.start..region.start + range.end;
-                }
-            }
-        });
+        // Removed symbol scanning code - not needed for slimmed export
     }
 
     fn handle_backtrace(&mut self, id: BacktraceId, potentially_call_to_new: bool) {
@@ -768,356 +743,62 @@ impl Loader {
                 self.address_space_needs_reloading = true;
             }
             Event::MemoryMapEx {
-                map_id,
-                address,
-                requested_length,
-                mmap_protection,
-                mmap_flags,
+                map_id: _,
+                address: _,
+                requested_length: _,
+                mmap_protection: _,
+                mmap_flags: _,
                 source,
                 requested_address: _,
                 file_descriptor: _,
                 offset: _,
             } => {
-                let backtrace = self.lookup_backtrace(source.backtrace).unwrap();
-                let source = MapSource {
-                    timestamp: self.shift_timestamp(source.timestamp),
-                    backtrace,
-                    thread: source.thread,
-                };
-
-                self.last_timestamp = std::cmp::max(self.last_timestamp, source.timestamp);
-
-                let mut flags = RegionFlags::empty();
-                if mmap_protection & 0x1 != 0 {
-                    flags.insert(RegionFlags::READABLE);
-                }
-                if mmap_protection & 0x2 != 0 {
-                    flags.insert(RegionFlags::WRITABLE);
-                }
-                if mmap_protection & 0x4 != 0 {
-                    flags.insert(RegionFlags::EXECUTABLE);
-                }
-                if mmap_flags & 0x1 != 0 {
-                    flags.insert(RegionFlags::SHARED);
-                }
-
-                let id = MapId(self.maps.len() as _);
-                self.map_index_map.insert(map_id, id);
-
-                let map = Map {
-                    id,
-                    timestamp: source.timestamp,
-                    source: Some(source),
-                    deallocation: None,
-                    regions: Default::default(), // This will get populated later.
-                    usage_history: Default::default(),
-                    pointer: address,
-                    size: requested_length,
-                    flags,
-                    name: Default::default(), // This will get populated later.
-                    peak_rss: 0,              // This will get populated later.
-                };
-
-                self.maps.push(map);
-                self.freshly_mmaped.insert(id);
-                self.delta_list_for_map.insert(
-                    id,
-                    vec![(
-                        source.timestamp,
-                        UsageDelta {
-                            address_space: requested_length as i64,
-                            anonymous: 0,
-                            shared_clean: 0,
-                            shared_dirty: 0,
-                            private_clean: 0,
-                            private_dirty: 0,
-                            swap: 0,
-                        },
-                    )],
-                );
+                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
+                let timestamp = self.shift_timestamp(source.timestamp);
+                self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
             }
             Event::AddRegion {
                 timestamp,
-                map_id,
-                address,
-                length,
-                file_offset,
-                inode,
-                major,
-                minor,
-                flags,
-                name,
+                map_id: _,
+                address: _,
+                length: _,
+                file_offset: _,
+                inode: _,
+                major: _,
+                minor: _,
+                flags: _,
+                name: _,
             } => {
-                let mut timestamp = self.shift_timestamp(timestamp);
+                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
+                let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
-
-                let map: &mut Map;
-                let delta_list;
-                if let Some(&existing_id) = self.map_index_map.get(&map_id) {
-                    map = &mut self.maps[existing_id.0 as usize];
-                    delta_list = self.delta_list_for_map.get_mut(&existing_id).unwrap();
-
-                    if self.freshly_mmaped.remove(&existing_id) {
-                        // The region matches what we've mmaped; correct the timestamp.
-                        if map.pointer == address && map.size == length && map.flags == flags {
-                            assert!(timestamp >= map.timestamp);
-                            timestamp = map.timestamp;
-                        }
-
-                        // Revert the delta we've added when handling `MemoryMapEx`.
-                        //
-                        // If the regions did not actually change this will essentially be a no-op
-                        // since we'll be adding the address space substracted here again during all
-                        // of these `AddRegion`s.
-                        delta_list.push((
-                            timestamp,
-                            UsageDelta {
-                                address_space: -(map.size as i64),
-                                anonymous: 0,
-                                shared_clean: 0,
-                                shared_dirty: 0,
-                                private_clean: 0,
-                                private_dirty: 0,
-                                swap: 0,
-                            },
-                        ));
-
-                        map.name = (&*name).into();
-                    }
-                } else {
-                    let id = MapId(self.maps.len() as _);
-                    self.map_index_map.insert(map_id, id);
-                    self.maps.push(Map {
-                        id,
-                        timestamp,
-                        source: None,
-                        deallocation: None,
-                        regions: Default::default(),
-                        usage_history: Default::default(),
-                        peak_rss: 0,
-                        pointer: address,
-                        size: length,
-                        flags,
-                        name: (&*name).into(),
-                    });
-                    map = self.maps.last_mut().unwrap();
-                    delta_list = self.delta_list_for_map.entry(id).or_default();
-                }
-
-                let region = MapRegion {
-                    timestamp,
-                    pointer: address,
-                    size: length,
-                    flags,
-                    file_offset,
-                    inode,
-                    major,
-                    minor,
-                    name: name.into(),
-                    deallocation: None,
-                };
-
-                let usage = MapUsage {
-                    timestamp,
-                    address_space: length,
-                    anonymous: 0,
-                    shared_clean: 0,
-                    shared_dirty: 0,
-                    private_clean: 0,
-                    private_dirty: 0,
-                    swap: 0,
-                };
-
-                trace!(
-                    "Add region: id = {} ({}), address = 0x{:016X}, length = {}, source = {}",
-                    self.map_index_map.get(&map_id).unwrap().raw(),
-                    map_id,
-                    address,
-                    length,
-                    map.source.is_some()
-                );
-
-                self.last_usage_for_region
-                    .insert((map.id, map.regions.len()), usage);
-                map.regions.push(region);
-                delta_list.push((
-                    timestamp,
-                    UsageDelta {
-                        address_space: length as i64,
-                        anonymous: 0,
-                        shared_clean: 0,
-                        shared_dirty: 0,
-                        private_clean: 0,
-                        private_dirty: 0,
-                        swap: 0,
-                    },
-                ));
             }
             Event::RemoveRegion {
                 timestamp,
-                map_id,
-                address,
-                length,
-                sources,
+                map_id: _,
+                address: _,
+                length: _,
+                sources: _,
             } => {
+                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
-
-                let id = match self.map_index_map.get(&map_id) {
-                    Some(smap) => *smap,
-                    None => {
-                        warn!(
-                            "Remove map for map which was not found: id = {}, address = 0x{:016X}",
-                            map_id, address
-                        );
-                        return;
-                    }
-                };
-
-                let sources = sources
-                    .iter()
-                    .map(|source| {
-                        let backtrace = self.lookup_backtrace(source.source.backtrace).unwrap();
-                        MapRegionDeallocationSource {
-                            address: source.address,
-                            length: source.length,
-                            source: MapSource {
-                                timestamp: self.shift_timestamp(source.source.timestamp),
-                                backtrace,
-                                thread: source.source.thread,
-                            },
-                        }
-                    })
-                    .collect();
-
-                let map = &mut self.maps[id.0 as usize];
-                let (region_index, region) = match map
-                    .regions
-                    .iter_mut()
-                    .enumerate()
-                    .rev()
-                    .find(|(_, region)| region.pointer == address && region.size == length)
-                {
-                    Some(region) => region,
-                    None => {
-                        warn!( "Remove map for region which was not found: id = {}, address = 0x{:016X}, length = {}", map_id, address, length );
-                        return;
-                    }
-                };
-
-                trace!(
-                    "Remove region: id = {} ({}), address = 0x{:016X}, length = {}",
-                    id.0,
-                    map_id,
-                    address,
-                    length
-                );
-
-                if region.size != length {
-                    warn!(
-                        "Length doesn't match for region at 0x{:016X} region removal",
-                        address
-                    );
-                }
-
-                region.deallocation = Some(MapRegionDeallocation { timestamp, sources });
-
-                let last_usage = self
-                    .last_usage_for_region
-                    .remove(&(map.id, region_index))
-                    .unwrap();
-                let delta_list = self.delta_list_for_map.get_mut(&map.id).unwrap();
-                delta_list.push((
-                    timestamp,
-                    UsageDelta {
-                        address_space: -(region.size as i64),
-                        anonymous: -(last_usage.anonymous as i64),
-                        shared_clean: -(last_usage.shared_clean as i64),
-                        shared_dirty: -(last_usage.shared_dirty as i64),
-                        private_clean: -(last_usage.private_clean as i64),
-                        private_dirty: -(last_usage.private_dirty as i64),
-                        swap: -(last_usage.swap as i64),
-                    },
-                ));
             }
             Event::UpdateRegionUsage {
                 timestamp,
-                map_id,
-                address,
-                length,
-                anonymous,
-                shared_clean,
-                shared_dirty,
-                private_clean,
-                private_dirty,
-                swap,
+                map_id: _,
+                address: _,
+                length: _,
+                anonymous: _,
+                shared_clean: _,
+                shared_dirty: _,
+                private_clean: _,
+                private_dirty: _,
+                swap: _,
             } => {
+                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
-
-                let id = match self.map_index_map.get(&map_id) {
-                    Some(smap) => *smap,
-                    None => {
-                        warn!(
-                            "Update for map which was not found: id = {}, address = 0x{:016X}",
-                            map_id, address
-                        );
-                        return;
-                    }
-                };
-
-                let map = &mut self.maps[id.0 as usize];
-                let (region_index, region) = match map
-                    .regions
-                    .iter_mut()
-                    .enumerate()
-                    .rev()
-                    .find(|(_, region)| region.pointer == address)
-                {
-                    Some(region_index) => region_index,
-                    None => {
-                        warn!( "Update for a map for region which was not found: id = {}, address = 0x{:016X}", map_id, address );
-                        return;
-                    }
-                };
-
-                if region.size != length {
-                    warn!(
-                        "Length doesn't match for region at 0x{:016X} for region update",
-                        address
-                    );
-                    return;
-                }
-
-                let usage = MapUsage {
-                    timestamp,
-                    address_space: region.size,
-                    anonymous: anonymous * 1024,
-                    shared_clean: shared_clean * 1024,
-                    shared_dirty: shared_dirty * 1024,
-                    private_clean: private_clean * 1024,
-                    private_dirty: private_dirty * 1024,
-                    swap: swap * 1024,
-                };
-
-                let last_usage = self
-                    .last_usage_for_region
-                    .get_mut(&(map.id, region_index))
-                    .unwrap();
-                let delta_list = self.delta_list_for_map.get_mut(&map.id).unwrap();
-                delta_list.push((
-                    timestamp,
-                    UsageDelta {
-                        address_space: 0,
-                        anonymous: usage.anonymous as i64 - last_usage.anonymous as i64,
-                        shared_clean: usage.shared_clean as i64 - last_usage.shared_clean as i64,
-                        shared_dirty: usage.shared_dirty as i64 - last_usage.shared_dirty as i64,
-                        private_clean: usage.private_clean as i64 - last_usage.private_clean as i64,
-                        private_dirty: usage.private_dirty as i64 - last_usage.private_dirty as i64,
-                        swap: usage.swap as i64 - last_usage.swap as i64,
-                    },
-                ));
-                *last_usage = usage;
             }
             Event::File {
                 ref path,
@@ -1148,9 +829,8 @@ impl Loader {
             | event @ Event::Backtrace32 { .. } => {
                 self.process_backtrace_event(event, |_, _| {});
             }
-            Event::String { id, string } => {
-                let target_id = self.interner.get_mut().get_or_intern(string);
-                self.string_id_map.insert(id, target_id);
+            Event::String { id: _, string: _ } => {
+                // NOTE: Disabled for slimmed export - string interning not used in Firefox Profiler output
             }
             Event::DecodedFrame { address, .. } => {
                 // For Firefox Profiler export, we only need the raw address
@@ -1377,8 +1057,6 @@ impl Loader {
     }
 
     pub fn finalize(mut self) -> Data {
-        let initial_timestamp = self.shift_timestamp(self.header.initial_timestamp);
-
         // Sort operations chronologically - this is the only sorting we need for Firefox Profiler
         self.operations.par_sort_by_key(|(timestamp, _)| *timestamp);
         let operations: Vec<_> = self.operations.into_iter().map(|(_, op)| op).collect();
@@ -1389,22 +1067,11 @@ impl Loader {
         self.backtraces.shrink_to_fit();
         self.backtraces_storage.shrink_to_fit();
 
-        let last_timestamp = operations
-            .iter()
-            .map(|op| self.allocations[op.id().raw() as usize].timestamp)
-            .max()
-            .unwrap_or(initial_timestamp);
-        let last_timestamp = std::cmp::max(self.last_timestamp, last_timestamp);
-
         Data {
-            id: self.id,
-            initial_timestamp,
-            last_timestamp,
+            // NOTE: Removed unused fields for slimmed export
             executable: String::from_utf8_lossy(&self.header.executable).into_owned(),
-            cmdline: String::from_utf8_lossy(&self.header.cmdline).into_owned(),
             architecture: self.header.arch,
             pointer_size: self.header.pointer_size as _,
-            interner: self.interner.into_inner(),
             operations,
             allocations: self.allocations,
             frames: self.frames,
