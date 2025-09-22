@@ -3,7 +3,6 @@ extern crate log;
 #[macro_use]
 extern crate bitflags;
 
-
 mod data;
 mod exporter_fxprof;
 mod frame;
@@ -27,7 +26,6 @@ pub use crate::tree::{Node, NodeId, Tree};
 pub use crate::util::table_to_string;
 
 pub use common::event;
-
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -61,7 +59,13 @@ pub fn export_fxprof_command<P: AsRef<Path>>(
     let data_out = File::create(output_path)?;
     let data_out = BufWriter::new(data_out);
 
-    export_as_fxprof_with_timestamp(&data, None /*Some(0.000005)*/, data_out, |_, _| true, file_timestamp)?;
+    export_as_fxprof_with_timestamp(
+        &data,
+        None, /*Some(0.000005)*/
+        data_out,
+        |_, _| true,
+        file_timestamp,
+    )?;
     Ok(())
 }
 
@@ -77,20 +81,28 @@ mod tests {
         let test_output_path = PathBuf::from("../target/test-output.json");
 
         // Make sure the input file exists
-        assert!(input_path.exists(), "Input file {:?} does not exist", input_path);
+        assert!(
+            input_path.exists(),
+            "Input file {:?} does not exist",
+            input_path
+        );
 
         // Run our function
         let result = export_fxprof_command(&input_path, &test_output_path, vec![]);
         assert!(result.is_ok(), "export_fxprof_command failed: {:?}", result);
 
         // Verify the output file was created
-        assert!(test_output_path.exists(), "Output file {:?} was not created", test_output_path);
+        assert!(
+            test_output_path.exists(),
+            "Output file {:?} was not created",
+            test_output_path
+        );
 
         // Read the generated JSON and parse it
-        let actual_json_str = std::fs::read_to_string(&test_output_path)
-            .expect("Failed to read actual output file");
-        let actual_json: serde_json::Value = serde_json::from_str(&actual_json_str)
-            .expect("Actual output is not valid JSON");
+        let actual_json_str =
+            std::fs::read_to_string(&test_output_path).expect("Failed to read actual output file");
+        let actual_json: serde_json::Value =
+            serde_json::from_str(&actual_json_str).expect("Actual output is not valid JSON");
 
         // Use insta to snapshot test the JSON output
         insta::assert_json_snapshot!(actual_json);

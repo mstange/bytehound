@@ -55,7 +55,7 @@ pub struct Tree<K, V> {
 impl<K, V> Default for Tree<K, V>
 where
     K: PartialEq + Clone,
- {
+{
     fn default() -> Self {
         Self::new()
     }

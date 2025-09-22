@@ -23,11 +23,10 @@ use common::event::{
 use fast_range_map::RangeMap;
 
 use crate::data::{
-    Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef,
-    CodePointer, Data, DataId, DataPointer, Deallocation, FrameId, Mallopt, Map,
-    MapId, MapRegion, MapRegionDeallocation, MapRegionDeallocationSource,
-    MapSource, MapUsage, OperationId, RegionFlags, StringId, StringInterner, ThreadId, Timestamp,
-    UsageDelta,
+    Allocation, AllocationFlags, AllocationId, BacktraceId, BacktraceStorageRef, CodePointer, Data,
+    DataId, DataPointer, Deallocation, FrameId, Mallopt, Map, MapId, MapRegion,
+    MapRegionDeallocation, MapRegionDeallocationSource, MapSource, MapUsage, OperationId,
+    RegionFlags, StringId, StringInterner, ThreadId, Timestamp, UsageDelta,
 };
 use crate::frame::Frame;
 use crate::reader::parse_events;
@@ -40,7 +39,6 @@ pub struct AddressMapping {
     pub file_offset: u64,
     pub size: u64,
 }
-
 
 pub struct Loader {
     id: DataId,
@@ -87,7 +85,6 @@ pub struct Loader {
     last_usage_for_region: HashMap<(MapId, usize), MapUsage>,
     freshly_mmaped: HashSet<MapId>,
 }
-
 
 trait PointerSize: Into<u64> {
     fn read<E: ByteOrder>(slice: &[u8]) -> Self;
@@ -564,11 +561,8 @@ impl Loader {
 
             let basename = get_basename(&region.name);
             let debug_binary_data = if let Some(binary_data) = binaries.get(&region.name).cloned() {
-                let debug_binary_data = debug_info_index.get(
-                    basename,
-                    binary_data.debuglink(),
-                    binary_data.build_id(),
-                );
+                let debug_binary_data =
+                    debug_info_index.get(basename, binary_data.debuglink(), binary_data.build_id());
                 handle.set_binary(binary_data);
                 debug_binary_data
             } else {
@@ -604,11 +598,7 @@ impl Loader {
         let (_offset, length) = self.backtraces[id.raw() as usize];
         self.maximum_backtrace_depth = cmp::max(self.maximum_backtrace_depth, length as _);
 
-
-        self.allocations_by_backtrace
-            .entry(id)
-            .or_default();
-
+        self.allocations_by_backtrace.entry(id).or_default();
     }
 
     fn add_backtrace<F>(
@@ -717,9 +707,7 @@ impl Loader {
             FramesInvalidated::All => {
                 let mut addresses = Vec::new();
                 mem::swap(
-                    previous_backtrace_on_thread
-                        .entry(thread)
-                        .or_default(),
+                    previous_backtrace_on_thread.entry(thread).or_default(),
                     &mut addresses,
                 );
 
@@ -728,9 +716,7 @@ impl Loader {
                 addresses
             }
             FramesInvalidated::Some(frames_invalidated) => {
-                let old_addresses = previous_backtrace_on_thread
-                    .entry(thread)
-                    .or_default();
+                let old_addresses = previous_backtrace_on_thread.entry(thread).or_default();
                 let new_iter = partial_addresses;
                 let old_iter = old_addresses
                     .iter()

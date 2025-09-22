@@ -7,9 +7,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ahash::AHashMap as HashMap;
-use nwind::BinaryData;
-use nwind::proc_maps::Region;
 use fast_range_map::RangeMap;
+use nwind::proc_maps::Region;
+use nwind::BinaryData;
 
 use crate::frame::Frame;
 use crate::tree::Tree;
@@ -211,7 +211,6 @@ bitflags! {
     }
 }
 
-
 #[derive(Debug)]
 pub struct Allocation {
     pub pointer: DataPointer,
@@ -228,8 +227,6 @@ pub struct Allocation {
     pub extra_usable_space: u32,
     pub marker: u32,
 }
-
-
 
 #[derive(Copy, Clone, Debug)]
 pub struct MapSource {
@@ -556,7 +553,6 @@ pub struct CountAndSize {
     pub size: u64,
 }
 
-
 #[allow(clippy::items_after_test_module)]
 pub trait SliceLikeIterator:
     DoubleEndedIterator + ExactSizeIterator + FusedIterator + Clone
@@ -586,7 +582,6 @@ impl Data {
             .enumerate()
             .map(|(index, allocation)| (AllocationId::new(index as _), allocation))
     }
-
 
     pub fn operation_ids(&self) -> &[OperationId] {
         &self.operations
@@ -620,7 +615,6 @@ impl Data {
             }
         })
     }
-
 
     #[inline]
     pub fn initial_timestamp(&self) -> Timestamp {
@@ -672,13 +666,9 @@ impl Data {
         &self.frames[id]
     }
 
-
     pub fn get_allocation(&self, id: AllocationId) -> &Allocation {
         &self.allocations[id.raw() as usize]
     }
-
-
-
 
     pub fn get_backtrace(
         &self,
@@ -689,7 +679,6 @@ impl Data {
             .rev()
             .map(move |&frame_id| (frame_id, &self.frames[frame_id]))
     }
-
 
     pub fn all_backtraces(
         &self,
@@ -799,7 +788,6 @@ impl Data {
         })
     }
 
-
     pub fn get_dynamic_constants(&self) -> BTreeMap<String, BTreeMap<u32, CountAndSize>> {
         self.collate_allocations(|frame| {
             let raw_function = match frame.raw_function() {
@@ -862,10 +850,7 @@ impl Data {
                 // We need this so that we can properly collapse the paths to the same file.
                 const DISTCC_PATTERN: &str = "/distccd_";
                 if let Some(index) = source.find(DISTCC_PATTERN) {
-                    if source[index..]
-                        .chars().nth(DISTCC_PATTERN.len() + 6)
-                        == Some('/')
-                    {
+                    if source[index..].chars().nth(DISTCC_PATTERN.len() + 6) == Some('/') {
                         source = format!(
                             "{}/distccd_XXXXXX{}",
                             &source[..index],
@@ -1010,4 +995,3 @@ impl Data {
         table_to_string(&table)
     }
 }
-
