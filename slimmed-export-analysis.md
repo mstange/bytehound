@@ -232,18 +232,73 @@ let debug_binary_data = if let Some(binary_data) = binaries.get(&region.name).cl
 4. ✅ Test and validate reduced functionality
 5. **Next**: Design and implement loader/exporter combination with raw addresses
 
-## Implementation Strategy for Combined Approach
+## Implementation Strategy: Phased Approach
 
-### Modified `Loader` Structure
-1. **Remove Generic Data Building**: Eliminate construction of full `Data` structure
-2. **Direct Firefox Profiler Export**: `Loader` outputs Firefox Profiler JSON directly
-3. **Library Information Pass**: First pass builds accurate `LibraryInfo` from `BinaryData`
-4. **Event Stream Pass**: Second pass processes events with raw addresses
+The changes should be implemented in **two separate phases** to minimize risk and allow for easier debugging:
 
-### Key Changes Required
-1. **`exporter_fxprof.rs`**: Modify to accept raw addresses and real library info
-2. **`loader.rs`**: Add Firefox Profiler export capability, remove generic data building
-3. **`lib.rs`**: Simplify `export_fxprof_command` to use integrated loader/exporter
-4. **Remove**: Most of `data.rs` data structure complexity
+### Phase A: Format Change (Raw Addresses + Accurate Libraries)
+**Goal**: Improve output quality while keeping current architecture
+**Benefits**: Better symbolication, validate approach, easier to test/debug
 
-This approach significantly simplifies the codebase while providing better symbolication accuracy.
+1. **Modify `exporter_fxprof.rs`**:
+   - Change `resolve_frame_handle()` to use raw addresses only
+   - Remove symbol resolution logic (`address_to_frame` calls)
+   - Keep current `Data` → `FxprofExporter` interface unchanged
+
+2. **Enhance Library Information**:
+   - Modify `Data` structure to include library mapping info from `Loader`
+   - Pass `binaries` and `address_space_maps` from Loader to Data
+   - Update `resolve_library_symbol()` to create accurate `LibraryInfo`
+
+3. **Update Tests**:
+   - Regenerate test snapshots with raw addresses
+   - Verify Firefox Profiler can still symbolicate properly
+
+**Dependencies**: None - works with current `Data` structure
+**Risk**: Low - isolated to exporter logic
+**Testing**: Easy - existing test validates output format
+
+### Phase B: Architecture Combination (Integrated Loader/Exporter)
+**Goal**: Eliminate intermediate `Data` structure for memory efficiency
+**Benefits**: Lower memory usage, simpler codebase, streaming processing
+
+1. **Create Integrated Export Loader**:
+   - New `Loader::export_to_fxprof_stream()` method
+   - Two-pass processing: library discovery → event streaming
+   - Direct Firefox Profiler output, no `Data` intermediate
+
+2. **Update `export_fxprof_command()`**:
+   - Replace `Loader::load_from_stream()` + `export_as_fxprof()`
+   - Use integrated loader that exports directly
+   - Maintain same external interface
+
+3. **Remove Unused Code**:
+   - Eliminate `Data` structure building in `Loader::finalize()`
+   - Remove standalone `export_as_fxprof()` function
+   - Clean up data structures only needed for generic `Data`
+
+**Dependencies**: Requires Phase A completed first
+**Risk**: Medium - changes core architecture
+**Testing**: Harder - need to ensure same output as Phase A
+
+### Why This Order?
+
+**Phase A First**:
+- ✅ **Validates Approach**: Confirms raw addresses + library info works
+- ✅ **Isolated Changes**: Only affects exporter, easier debugging
+- ✅ **Test Snapshots**: Can update/verify Firefox Profiler compatibility
+- ✅ **Incremental**: Keeps current architecture as fallback
+
+**Phase B Second**:
+- ✅ **Builds on Success**: Leverages proven Phase A format
+- ✅ **Architecture Focus**: Can focus on memory/performance without format concerns
+- ✅ **Reference Implementation**: Phase A provides working baseline
+- ✅ **Easier Rollback**: Can revert to Phase A if integration issues arise
+
+### Alternative: Single Phase (Not Recommended)
+Combining both changes would be riskier because:
+- ❌ **Complex Debugging**: Format + architecture changes mixed together
+- ❌ **No Fallback**: Harder to isolate which change caused issues
+- ❌ **Testing Difficulty**: Can't validate format independently
+
+The phased approach provides better validation and easier maintenance.
