@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-// Removed RefCell import - not needed for slimmed export
 use std::cmp;
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -35,7 +34,6 @@ pub struct AddressMapping {
 }
 
 pub struct Loader {
-    // NOTE: Removed id and interner for slimmed export - not used in Firefox Profiler output
     header: HeaderBody,
     address_space: Box<dyn IAddressSpace>,
     address_space_needs_reloading: bool,
@@ -68,10 +66,8 @@ pub struct Loader {
     timestamp_to_wall_clock: u64,
     maximum_backtrace_depth: u32,
     previous_backtrace_on_thread: HashMap<u32, Vec<u64>>,
-    // NOTE: Removed string_id_map for slimmed export - not used in Firefox Profiler output
     last_timestamp: Timestamp,
     mallopts: Vec<Mallopt>,
-    // NOTE: Map infrastructure removed for slimmed export - not used in Firefox Profiler output
 }
 
 fn get_basename(path: &str) -> &str {
@@ -112,7 +108,6 @@ impl Loader {
         let wall_clock_nsecs = header.wall_clock_nsecs;
 
         let mut loader = Loader {
-            // NOTE: Removed id and interner for slimmed export
             header,
             address_space,
             address_space_needs_reloading: true,
@@ -145,7 +140,6 @@ impl Loader {
             timestamp_to_wall_clock: 0,
             maximum_backtrace_depth: 0,
             previous_backtrace_on_thread: Default::default(),
-            // NOTE: Removed string_id_map initialization for slimmed export
             last_timestamp: Timestamp::min(),
             mallopts: Default::default(),
         };
@@ -483,10 +477,6 @@ impl Loader {
         }
 
         self.address_space_maps = RangeMap::from_vec(maps);
-        let binaries: Vec<_> = self.binaries.values().cloned().collect();
-        for binary_data in binaries {
-            self.scan_for_symbols(&binary_data);
-        }
 
         let binaries = &self.binaries;
         let debug_info_index = &mut self.debug_info_index;
@@ -510,19 +500,9 @@ impl Loader {
         });
     }
 
-    fn scan_for_symbols(&mut self, _binary_data: &BinaryData) {
-        // NOTE: Disabled for slimmed export - Map infrastructure removed
-        return;
-
-        // Removed symbol scanning code - not needed for slimmed export
-    }
-
-    fn handle_backtrace(&mut self, id: BacktraceId, potentially_call_to_new: bool) {
+    fn handle_backtrace(&mut self, id: BacktraceId, _potentially_call_to_new: bool) {
         let (_offset, length) = self.backtraces[id.raw() as usize];
         self.maximum_backtrace_depth = cmp::max(self.maximum_backtrace_depth, length as _);
-
-        // Shared pointer detection removed - not needed for Firefox Profiler export
-        let _ = potentially_call_to_new;
 
         self.allocations_by_backtrace.entry(id).or_default();
 
@@ -591,7 +571,6 @@ impl Loader {
                 }
             } else {
                 let offset = backtrace_storage.len();
-                // For Firefox Profiler export, we only need raw addresses - no symbolication
                 let frame = CodePointer::new(address);
                 let (frame_id, is_new) = if let Some(&frame_id) = frame_to_id.get(&frame) {
                     (frame_id, false)
@@ -753,7 +732,6 @@ impl Loader {
                 file_descriptor: _,
                 offset: _,
             } => {
-                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(source.timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
             }
@@ -769,7 +747,6 @@ impl Loader {
                 flags: _,
                 name: _,
             } => {
-                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
             }
@@ -780,7 +757,6 @@ impl Loader {
                 length: _,
                 sources: _,
             } => {
-                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
             }
@@ -796,7 +772,6 @@ impl Loader {
                 private_dirty: _,
                 swap: _,
             } => {
-                // NOTE: Disabled for slimmed export - not used in Firefox Profiler output
                 let timestamp = self.shift_timestamp(timestamp);
                 self.last_timestamp = std::cmp::max(self.last_timestamp, timestamp);
             }
@@ -818,7 +793,6 @@ impl Loader {
                 if let Ok(binary_data) =
                     BinaryData::load_from_owned_bytes(path, contents.clone().into_owned())
                 {
-                    self.scan_for_symbols(&binary_data);
                     self.binaries
                         .insert(path.deref().to_owned(), Arc::new(binary_data));
                 }
@@ -829,11 +803,8 @@ impl Loader {
             | event @ Event::Backtrace32 { .. } => {
                 self.process_backtrace_event(event, |_, _| {});
             }
-            Event::String { id: _, string: _ } => {
-                // NOTE: Disabled for slimmed export - string interning not used in Firefox Profiler output
-            }
+            Event::String { id: _, string: _ } => {}
             Event::DecodedFrame { address, .. } => {
-                // For Firefox Profiler export, we only need the raw address
                 let frame = CodePointer::new(address);
                 self.frames.push(frame);
             }
@@ -986,12 +957,8 @@ impl Loader {
                 let backtrace = self.lookup_backtrace(backtrace);
                 self.handle_free(id, timestamp, pointer, backtrace, thread);
             }
-            Event::MemoryMap { .. } => {
-                // Deprecated - no longer used
-            }
-            Event::MemoryUnmap { .. } => {
-                // Deprecated - no longer used
-            }
+            Event::MemoryMap { .. } => {}
+            Event::MemoryUnmap { .. } => {}
             Event::Mallopt {
                 timestamp,
                 backtrace,
@@ -1068,7 +1035,6 @@ impl Loader {
         self.backtraces_storage.shrink_to_fit();
 
         Data {
-            // NOTE: Removed unused fields for slimmed export
             executable: String::from_utf8_lossy(&self.header.executable).into_owned(),
             architecture: self.header.arch,
             pointer_size: self.header.pointer_size as _,
@@ -1077,7 +1043,6 @@ impl Loader {
             frames: self.frames,
             backtraces: self.backtraces,
             backtraces_storage: self.backtraces_storage,
-            // Library information for accurate Firefox Profiler export
             binaries: self.binaries,
             address_space_maps: self.address_space_maps,
         }

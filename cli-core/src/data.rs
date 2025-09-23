@@ -8,13 +8,8 @@ use fast_range_map::RangeMap;
 use nwind::proc_maps::Region;
 use nwind::BinaryData;
 
-// Removed DataId import - not used in slimmed export
 pub use common::event::RegionFlags;
 pub use common::Timestamp;
-
-// Removed StringInterner - not used in slimmed export
-
-// Removed StringId - not used in slimmed export
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 #[repr(transparent)]
@@ -97,17 +92,14 @@ fn test_operation_id() {
 }
 
 pub struct Data {
-    // NOTE: Removed unused fields for slimmed export: id, initial_timestamp, last_timestamp, cmdline
     pub(crate) executable: String,
     pub(crate) architecture: String,
     pub(crate) pointer_size: u64,
-    // NOTE: Removed interner for slimmed export - not used in Firefox Profiler output
     pub(crate) operations: Vec<OperationId>,
     pub(crate) allocations: Vec<Allocation>,
     pub(crate) frames: Vec<CodePointer>,
     pub(crate) backtraces: Vec<BacktraceStorageRef>,
     pub(crate) backtraces_storage: Vec<FrameId>,
-    // Library information for accurate Firefox Profiler export
     pub(crate) binaries: HashMap<String, Arc<BinaryData>>,
     pub(crate) address_space_maps: RangeMap<Region>,
 }
